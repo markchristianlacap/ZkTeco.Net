@@ -190,6 +190,27 @@ public sealed class ZkClientTests
     }
 
     [Fact]
+    public async Task GetAttendance_FallsBackToDirectReadWhenBufferedCommandIsUnsupported()
+    {
+        var directRecord = MakeAttendance8Data(19, new DateTime(2026, 12, 24, 9, 30, 0))[4..];
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo(attendanceRecords: 1)),
+            MakeResponse((ZkCommand)0x137d, 1, 2),
+            MakeResponse(ZkCommand.AckOk, 1, 3, directRecord));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        var attendance = Assert.Single(await client.GetAttendanceAsync());
+
+        Assert.Equal("19", attendance.UserId);
+        Assert.Equal((ushort)19, attendance.Uid);
+        Assert.Equal(
+            [ZkCommand.Connect, ZkCommand.GetFreeSizes, ZkCommand.PrepareBuffer, ZkCommand.ReadAttendanceLog],
+            transport.SentPackets.Select(packet => ZkProtocol.ParsePacket(packet).Command).ToArray());
+    }
+
+    [Fact]
     public async Task SetUser_UsesZk6RecordLayoutForUdp()
     {
         var transport = new ScriptedTransport(

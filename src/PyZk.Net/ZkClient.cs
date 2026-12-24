@@ -1124,6 +1124,11 @@ public sealed class ZkClient : IAsyncDisposable
             ZkCommand.PrepareBuffer,
             request,
             cancellationToken).ConfigureAwait(false);
+        if (command == ZkCommand.ReadAttendanceLog && (ushort)response.Command == 0x137d)
+        {
+            return await ReadAttendanceDirectCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         EnsureSuccessful(response, ZkCommand.PrepareBuffer);
         if (response.Command == ZkCommand.Data)
         {
@@ -1191,6 +1196,42 @@ public sealed class ZkClient : IAsyncDisposable
             cancellationToken).ConfigureAwait(false);
         EnsureSuccessful(freeResponse, ZkCommand.FreeData);
         return buffer.ToArray();
+    }
+
+    private async Task<byte[]> ReadAttendanceDirectCoreAsync(CancellationToken cancellationToken)
+    {
+        var response = await SendCommandCoreAsync(
+            ZkCommand.ReadAttendanceLog,
+            ReadOnlyMemory<byte>.Empty,
+            cancellationToken).ConfigureAwait(false);
+
+        byte[] payload = response.Command switch
+        {
+            ZkCommand.Data or ZkCommand.AckData or ZkCommand.AckOk => response.Data,
+            ZkCommand.PrepareData => await ReceiveDataTransferCoreAsync(response, cancellationToken).ConfigureAwait(false),
+            _ => throw new ZkResponseException(
+                $"Direct attendance read failed with response 0x{(ushort)response.Command:X4}.")
+        };
+
+        if (response.Command == ZkCommand.PrepareData)
+        {
+            var freeResponse = await SendCommandCoreAsync(
+                ZkCommand.FreeData,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(freeResponse, ZkCommand.FreeData);
+        }
+
+        if (payload.Length >= sizeof(uint)
+            && BinaryPrimitives.ReadUInt32LittleEndian(payload) == payload.Length - sizeof(uint))
+        {
+            return payload;
+        }
+
+        var wrapped = new byte[sizeof(uint) + payload.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(wrapped, checked((uint)payload.Length));
+        payload.CopyTo(wrapped, sizeof(uint));
+        return wrapped;
     }
 
     private async Task<byte[]> ReceiveDataTransferCoreAsync(

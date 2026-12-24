@@ -41,9 +41,12 @@ try
     Console.WriteLine($"Device time: {await device.GetTimeAsync():O}");
 
     var memory = await device.GetMemoryInfoAsync();
+    Console.WriteLine($"Device counters: {memory.Users} users, {memory.AttendanceRecords} attendance records");
+    Console.WriteLine("Reading user records...");
     var users = await device.GetUsersAsync();
+    Console.WriteLine($"User records read: {users.Count}");
+    Console.WriteLine("Reading attendance records...");
     var attendance = await device.GetAttendanceAsync();
-    Console.WriteLine($"Users read: {users.Count} (device counter: {memory.Users})");
     Console.WriteLine($"Attendance records read: {attendance.Count} (device counter: {memory.AttendanceRecords})");
 
     if (includeBiometrics)
