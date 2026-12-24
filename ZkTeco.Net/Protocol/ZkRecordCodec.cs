@@ -11,6 +11,11 @@ namespace ZkTeco.Net.Protocol;
 public static class ZkRecordCodec
 {
     /// <summary>Parses user records prefixed by the device's total record byte count.</summary>
+    /// <param name="data">Buffer beginning with a 32-bit little-endian total record-byte count.</param>
+    /// <param name="userCount">User count reported by the device's memory counters.</param>
+    /// <param name="encoding">Text encoding used by the device; defaults to UTF-8.</param>
+    /// <returns>Decoded users in the order present in the buffer.</returns>
+    /// <exception cref="ZkProtocolException">The size/count combination is malformed or uses an unsupported record width.</exception>
     public static IReadOnlyList<ZkUser> DecodeUsers(
         ReadOnlySpan<byte> data,
         int userCount,
@@ -67,6 +72,9 @@ public static class ZkRecordCodec
     }
 
     /// <summary>Parses fingerprint templates from the device's length-prefixed database.</summary>
+    /// <param name="data">Buffer beginning with a 32-bit little-endian table byte count.</param>
+    /// <returns>Decoded template metadata and raw template bytes.</returns>
+    /// <exception cref="ZkProtocolException">A record header or declared table length is malformed.</exception>
     public static IReadOnlyList<ZkFinger> DecodeFingerprints(ReadOnlySpan<byte> data)
     {
         if (data.Length < sizeof(uint))
@@ -111,6 +119,12 @@ public static class ZkRecordCodec
     /// Parses attendance records using the record size inferred from the prefixed byte
     /// count and device counter. Supports the 8-, 16-, and 40-byte layouts.
     /// </summary>
+    /// <param name="data">Buffer beginning with a 32-bit little-endian record byte count.</param>
+    /// <param name="attendanceCount">Attendance count reported by the device.</param>
+    /// <param name="users">Optional user list used to resolve device UIDs to external user IDs.</param>
+    /// <param name="encoding">Text encoding for string-based rows; defaults to UTF-8.</param>
+    /// <returns>Decoded attendance rows in device order.</returns>
+    /// <exception cref="ZkProtocolException">The size/count combination is malformed or uses an unsupported row width.</exception>
     public static IReadOnlyList<ZkAttendance> DecodeAttendance(
         ReadOnlySpan<byte> data,
         int attendanceCount,
@@ -171,6 +185,11 @@ public static class ZkRecordCodec
     }
 
     /// <summary>Parses the variable-size attendance event returned by live capture.</summary>
+    /// <param name="data">Raw event payload after its command header.</param>
+    /// <param name="users">Optional users used to resolve device identifiers.</param>
+    /// <param name="encoding">Text encoding for string-based event layouts; defaults to UTF-8.</param>
+    /// <returns>One or more decoded events; an empty payload returns an empty list.</returns>
+    /// <exception cref="ZkProtocolException">The event payload does not match a supported layout.</exception>
     public static IReadOnlyList<ZkAttendance> DecodeLiveEvents(
         ReadOnlySpan<byte> data,
         IReadOnlyList<ZkUser>? users = null,
@@ -205,6 +224,8 @@ public static class ZkRecordCodec
     }
 
     /// <summary>Decodes a device-packed 4-byte date/time value.</summary>
+    /// <param name="data">At least four bytes containing the packed little-endian timestamp.</param>
+    /// <returns>A device-local timestamp with <see cref="DateTimeKind.Unspecified"/>.</returns>
     public static DateTime DecodePackedTime(ReadOnlySpan<byte> data)
     {
         if (data.Length < sizeof(uint))
@@ -227,6 +248,8 @@ public static class ZkRecordCodec
     }
 
     /// <summary>Decodes a device event timestamp stored as six calendar bytes.</summary>
+    /// <param name="data">Six bytes in year-offset, month, day, hour, minute, second order.</param>
+    /// <returns>A device-local timestamp with <see cref="DateTimeKind.Unspecified"/>.</returns>
     public static DateTime DecodeCalendarTime(ReadOnlySpan<byte> data)
     {
         if (data.Length < 6)

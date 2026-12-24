@@ -2,7 +2,11 @@
 // Copyright (C) Fanani M. Ihsan and contributors.
 namespace ZkTeco.Net;
 
-/// <summary>Connection and protocol settings for a ZK device.</summary>
+/// <summary>Connection and protocol settings for a ZKTeco-compatible device.</summary>
+/// <remarks>
+/// TCP is used by default. Select UDP with <see cref="ForceUdp"/> when required by the device.
+/// The communication password is a protocol key, not transport encryption; use a trusted network.
+/// </remarks>
 public sealed class ZkClientOptions
 {
     /// <summary>Device hostname or IPv4 address.</summary>
@@ -14,14 +18,19 @@ public sealed class ZkClientOptions
     /// <summary>Per-I/O operation timeout. Set to <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> to disable.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Device communication password.</summary>
+    /// <summary>Numeric device communication password (Comm Key), if configured.</summary>
+    /// <remarks>The legacy protocol is not encrypted; this key is not transport encryption.</remarks>
     public uint Password { get; init; }
 
     /// <summary>Forces UDP transport instead of the default TCP transport.</summary>
     public bool ForceUdp { get; init; }
 
-    /// <summary>Enables diagnostic logging when available.</summary>
+    /// <summary>Enables command/response diagnostics. Packet payloads are never logged.</summary>
     public bool Verbose { get; init; }
+
+    /// <summary>Optional destination for diagnostics when <see cref="Verbose"/> is enabled.</summary>
+    /// <remarks>When omitted, diagnostic messages are written to standard error.</remarks>
+    public Action<string>? DiagnosticLogger { get; init; }
 
     /// <summary>Encoding used for device text. UTF-8 is the default.</summary>
     public string EncodingName { get; init; } = "UTF-8";

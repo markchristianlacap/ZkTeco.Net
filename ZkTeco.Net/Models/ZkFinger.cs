@@ -5,6 +5,11 @@ namespace ZkTeco.Net.Models;
 /// <summary>A fingerprint template stored on the device.</summary>
 public sealed record ZkFinger
 {
+    /// <summary>Creates a fingerprint template value.</summary>
+    /// <param name="uid">Device-internal user index.</param>
+    /// <param name="fingerId">Finger slot number, normally 0 through 9.</param>
+    /// <param name="valid">Raw template-valid flag.</param>
+    /// <param name="template">Raw biometric template bytes.</param>
     public ZkFinger(ushort uid, byte fingerId, sbyte valid, ReadOnlyMemory<byte> template)
     {
         Uid = uid;

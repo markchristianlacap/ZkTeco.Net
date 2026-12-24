@@ -7,15 +7,28 @@ namespace ZkTeco.Net.Protocol;
 /// <summary>Encodes and decodes the binary ZK command protocol.</summary>
 public static class ZkProtocol
 {
+    /// <summary>Length of the inner ZK command header, in bytes.</summary>
     public const int HeaderLength = 8;
+
+    /// <summary>Reply counter modulus used by ZK command packets.</summary>
     public const ushort MaxReplyId = ushort.MaxValue;
+
+    /// <summary>First 16-bit word of the TCP framing marker.</summary>
     public const ushort MachineTcpMagic1 = 20560;
+
+    /// <summary>Second 16-bit word of the TCP framing marker.</summary>
     public const ushort MachineTcpMagic2 = 32130;
 
     /// <summary>
     /// Builds a command packet. The returned reply ID is the sequence value written to
     /// the packet; the checksum follows pyzk's original packet construction behavior.
     /// </summary>
+    /// <param name="command">Command or response code to write to the header.</param>
+    /// <param name="data">Command payload, excluding the protocol header.</param>
+    /// <param name="sessionId">Session value for this packet.</param>
+    /// <param name="replyId">Current reply counter, before increment.</param>
+    /// <param name="nextReplyId">Receives the incremented/wrapped reply counter encoded in the packet.</param>
+    /// <returns>The serialized command packet without a TCP framing envelope.</returns>
     public static byte[] CreateCommand(
         ZkCommand command,
         ReadOnlySpan<byte> data,
@@ -43,6 +56,8 @@ public static class ZkProtocol
     }
 
     /// <summary>Calculates the 16-bit checksum used by ZK command packets.</summary>
+    /// <param name="packet">Packet bytes with the checksum field set to zero.</param>
+    /// <returns>The little-endian checksum value.</returns>
     public static ushort CalculateChecksum(ReadOnlySpan<byte> packet)
     {
         uint checksum = 0;
@@ -72,6 +87,8 @@ public static class ZkProtocol
     }
 
     /// <summary>Creates the 8-byte TCP envelope used around a command packet.</summary>
+    /// <param name="packet">A complete inner command packet.</param>
+    /// <returns>The TCP framing header followed by the command packet.</returns>
     public static byte[] CreateTcpFrame(ReadOnlySpan<byte> packet)
     {
         var frame = new byte[8 + packet.Length];
@@ -83,6 +100,9 @@ public static class ZkProtocol
     }
 
     /// <summary>Unwraps a complete TCP frame and returns its command packet.</summary>
+    /// <param name="frame">A complete frame, including the 8-byte TCP envelope.</param>
+    /// <returns>The inner command packet.</returns>
+    /// <exception cref="ZkProtocolException">The frame header or declared length is invalid.</exception>
     public static byte[] ReadTcpFrame(ReadOnlySpan<byte> frame)
     {
         if (frame.Length < 8)
@@ -107,6 +127,9 @@ public static class ZkProtocol
     }
 
     /// <summary>Decodes a command header and its remaining payload.</summary>
+    /// <param name="packet">The inner packet bytes, without a TCP envelope.</param>
+    /// <returns>The decoded command, header fields, and payload.</returns>
+    /// <exception cref="ZkProtocolException">The packet is shorter than the protocol header.</exception>
     public static ZkPacket ParsePacket(ReadOnlySpan<byte> packet)
     {
         if (packet.Length < HeaderLength)
@@ -123,6 +146,10 @@ public static class ZkProtocol
     }
 
     /// <summary>Creates the device password challenge response for a session.</summary>
+    /// <param name="key">Numeric device communication password.</param>
+    /// <param name="sessionId">Session ID issued by the device.</param>
+    /// <param name="ticks">Protocol tick byte; defaults to 50.</param>
+    /// <returns>The 4-byte authentication token.</returns>
     public static byte[] CreateCommunicationKey(uint key, ushort sessionId, byte ticks = 50)
     {
         uint scrambled = 0;

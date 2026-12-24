@@ -286,6 +286,27 @@ public sealed class ZkClientTests
     }
 
     [Fact]
+    public async Task VerboseDiagnosticsLogLengthsButNeverPacketPayloads()
+    {
+        var diagnostics = new List<string>();
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1));
+        await using var client = new ZkClient(new ZkClientOptions
+        {
+            Host = "127.0.0.1",
+            Verbose = true,
+            DiagnosticLogger = diagnostics.Add
+        }, () => transport);
+
+        await client.ConnectAsync();
+        await client.ExecuteCommandAsync(ZkCommand.WriteOption, Encoding.ASCII.GetBytes("secret-payload"));
+
+        Assert.Contains(diagnostics, line => line.Contains("payloadLength=14", StringComparison.Ordinal));
+        Assert.DoesNotContain(diagnostics, line => line.Contains("secret-payload", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task SaveUserTemplate_EncodesHighRateTransferBuffers()
     {
         var transport = new ScriptedTransport(

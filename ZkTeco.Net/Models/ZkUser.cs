@@ -3,6 +3,13 @@
 namespace ZkTeco.Net.Models;
 
 /// <summary>A user account stored on the device.</summary>
+/// <param name="Uid">Device-internal user index.</param>
+/// <param name="Name">Display name stored on the device.</param>
+/// <param name="Privilege">Raw device privilege token.</param>
+/// <param name="Password">Password field returned by the device; treat as a credential.</param>
+/// <param name="GroupId">Device group identifier, if present.</param>
+/// <param name="UserId">External/PIN identifier stored on the device.</param>
+/// <param name="Card">Card number stored on the device.</param>
 public sealed record ZkUser(
     ushort Uid,
     string Name,
@@ -12,9 +19,9 @@ public sealed record ZkUser(
     string UserId,
     uint Card)
 {
-    /// <summary>Whether the device marks this account as disabled.</summary>
+    /// <summary>Whether privilege bit zero marks this account as disabled.</summary>
     public bool IsDisabled => (Privilege & 1) != 0;
 
-    /// <summary>The privilege category bits stored by the device.</summary>
+    /// <summary>The raw privilege category bits (privilege token masked with <c>0x0E</c>).</summary>
     public byte UserType => (byte)(Privilege & 0x0e);
 }

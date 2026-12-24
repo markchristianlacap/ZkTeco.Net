@@ -43,6 +43,14 @@ UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tok
 dotnet test ZkTeco.Net.sln
 ```
 
+## Documentation
+
+- [Getting started](docs/getting-started.md)
+- [API reference](docs/api-reference.md)
+- [Safety and compatibility](docs/safety-and-compatibility.md)
+
+The package includes generated XML API comments for IntelliSense.
+
 ### Read-only device probe
 
 The sample reads metadata, user records, and attendance records, and prints user IDs/names and attendance details. It never prints user passwords or fingerprint template bytes. Fingerprint templates are read only when explicitly enabled. Output contains personal data; handle it locally and redact it before sharing.
