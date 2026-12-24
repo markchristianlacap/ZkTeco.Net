@@ -32,9 +32,13 @@ The release workflow needs `id-token: write` to obtain a GitHub OIDC token and `
 Push a version tag to start a release. The workflow accepts tags in the form `vMAJOR.MINOR.PATCH`, with an optional prerelease or build suffix. The tag supplies the NuGet package version.
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+RELEASE_VERSION="<next-unused-semver>"
+RELEASE_TAG="v${RELEASE_VERSION}"
+git tag "$RELEASE_TAG"
+git push origin "$RELEASE_TAG"
 ```
+
+Replace `<next-unused-semver>` with the next unused semantic version before running these commands.
 
 The workflow builds and tests the solution, packs `ZkTeco.Net`, publishes the package to NuGet.org, and then creates a GitHub Release with the `.nupkg` attached. Normal branch builds and pull requests do not publish packages.
 

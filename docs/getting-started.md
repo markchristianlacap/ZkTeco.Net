@@ -5,13 +5,7 @@
 ZkTeco.Net targets **.NET 11**. Add the package to your project:
 
 ```sh
-dotnet add package ZkTeco.Net --version 0.1.0
-```
-
-Or add a package reference:
-
-```xml
-<PackageReference Include="ZkTeco.Net" Version="0.1.0" />
+dotnet add package ZkTeco.Net
 ```
 
 ## Connect and read data
