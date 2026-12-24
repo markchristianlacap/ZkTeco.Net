@@ -15,10 +15,11 @@ In the NuGet.org account or organization that will own `ZkTeco.Net`, create a Tr
 | Repository | `ZkTeco.Net` |
 | Workflow file | `release.yml` (filename only; omit `.github/workflows/`) |
 | Environment | Leave blank; the workflow does not use a GitHub environment. |
-| Package pattern | `ZkTeco.Net` |
+| Glob Patterns and Packages | `ZkTeco.Net` on its own line (exact package ID; no wildcard needed). |
 | Permissions | Push new packages and package versions. |
 
 Grant the policy permission to push new packages and package versions for `ZkTeco.Net`.
+The package pattern is exact, so the policy does not include other package IDs such as the sample or test projects.
 
 ### GitHub
 
