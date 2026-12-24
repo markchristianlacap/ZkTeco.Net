@@ -51,6 +51,8 @@ GitHub Actions restores, builds, tests, and packs the NuGet package on pushes to
 - [Getting started](docs/getting-started.md)
 - [API reference](docs/api-reference.md)
 - [Safety and compatibility](docs/safety-and-compatibility.md)
+- [Release process](docs/release-process.md)
+- [Release process](docs/release-process.md)
 
 The package includes generated XML API comments for IntelliSense.
 
