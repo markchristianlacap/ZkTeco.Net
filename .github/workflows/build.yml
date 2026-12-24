@@ -24,8 +24,22 @@ jobs:
           cache: true
           cache-dependency-path: '**/*.csproj'
 
-      - name: Build, test, and pack
-        run: ./scripts/build.sh
+      - name: Restore
+        run: dotnet restore ZkTeco.Net.sln
+
+      - name: Build
+        run: dotnet build ZkTeco.Net.sln --configuration Release --no-restore
+
+      - name: Test
+        run: >-
+          dotnet test ZkTeco.Net.sln --configuration Release --no-build --no-restore
+          --logger "trx;LogFileName=results.trx"
+          --results-directory TestResults
+
+      - name: Pack NuGet package
+        run: >-
+          dotnet pack ZkTeco.Net/ZkTeco.Net.csproj --configuration Release
+          --no-build --no-restore --output artifacts
 
       - name: Upload test results
         if: always()
