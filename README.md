@@ -39,8 +39,10 @@ UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tok
 ## Development
 
 ```sh
-dotnet test ZkTeco.Net.sln
+./scripts/build.sh
 ```
+
+The build script restores dependencies, builds the solution, runs the test suite, and packs the NuGet package into `artifacts/`. GitHub Actions runs the same validation on pushes and pull requests and uploads the package as a workflow artifact. Publishing to NuGet remains a separate, manual step.
 
 ## Documentation
 
