@@ -9,7 +9,11 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net", "src\PyZk.Net\Py
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "samples", "samples", "{C40A5B47-B9DF-4CA0-850E-45463F2AE6F7}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.Tests", "tests\PyZk.Net.Tests\PyZk.Net.Tests.csproj", "{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.ReadOnlyProbe", "samples\PyZk.Net.ReadOnlyProbe\PyZk.Net.ReadOnlyProbe.csproj", "{CA1E2E72-39DE-440F-9155-0C69B49A94B7}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -45,6 +49,18 @@ Global
 		{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}.Release|x64.Build.0 = Release|Any CPU
 		{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}.Release|x86.ActiveCfg = Release|Any CPU
 		{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}.Release|x86.Build.0 = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|x64.Build.0 = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Debug|x86.Build.0 = Debug|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|x64.ActiveCfg = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|x64.Build.0 = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|x86.ActiveCfg = Release|Any CPU
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -52,5 +68,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{82364A34-51FD-4AF9-9F58-277F6C4D5FCF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{5D5AF679-F09E-40FB-819D-5EF5CA5EF318} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{CA1E2E72-39DE-440F-9155-0C69B49A94B7} = {C40A5B47-B9DF-4CA0-850E-45463F2AE6F7}
 	EndGlobalSection
 EndGlobal

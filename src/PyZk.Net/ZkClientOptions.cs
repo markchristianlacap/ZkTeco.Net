@@ -12,7 +12,7 @@ public sealed class ZkClientOptions
     public int Port { get; init; } = 4370;
 
     /// <summary>Per-I/O operation timeout. Set to <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> to disable.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Device communication password.</summary>
     public uint Password { get; init; }

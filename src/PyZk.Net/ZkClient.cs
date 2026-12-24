@@ -2,6 +2,7 @@
 // Copyright (C) Fanani M. Ihsan and contributors.
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using PyZk.Net.Models;
 using PyZk.Net.Protocol;
@@ -360,6 +361,194 @@ public sealed class ZkClient : IAsyncDisposable
     public Task<IReadOnlyList<ZkFinger>> GetTemplatesAsync(CancellationToken cancellationToken = default) =>
         GetFingerprintsAsync(cancellationToken);
 
+    /// <summary>Reads one fingerprint template for a user.</summary>
+    public async Task<ZkFinger?> GetUserTemplateAsync(
+        ushort uid,
+        byte fingerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (fingerId > 9)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fingerId), "Finger slots range from 0 through 9.");
+        }
+
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            var request = new byte[3];
+            BinaryPrimitives.WriteUInt16LittleEndian(request, uid);
+            request[2] = fingerId;
+            var response = await SendCommandCoreAsync(
+                ZkCommand.GetUserTemplate,
+                request,
+                cancellationToken).ConfigureAwait(false);
+
+            byte[] template;
+            if (response.Command == ZkCommand.Data)
+            {
+                template = response.Data;
+            }
+            else if (response.Command == ZkCommand.PrepareData)
+            {
+                template = await ReceiveDataTransferCoreAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                return null;
+            }
+
+            if (template.Length == 0)
+            {
+                return null;
+            }
+
+            template = template[..^1];
+            if (template.Length >= 6 && template.AsSpan(^6).SequenceEqual(new byte[6]))
+            {
+                template = template[..^6];
+            }
+
+            return new ZkFinger(uid, fingerId, 1, template);
+        }
+        finally
+        {
+            _commandLock.Release();
+        }
+    }
+
+    /// <summary>Reads one fingerprint template for an external user ID.</summary>
+    public async Task<ZkFinger?> GetUserTemplateByIdAsync(
+        string userId,
+        byte fingerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        var users = await GetUsersAsync(cancellationToken).ConfigureAwait(false);
+        var user = users.FirstOrDefault(item => string.Equals(item.UserId, userId, StringComparison.Ordinal));
+        return user is null
+            ? null
+            : await GetUserTemplateAsync(user.Uid, fingerId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes one fingerprint template by user UID and finger slot.</summary>
+    public async Task<bool> DeleteUserTemplateAsync(
+        ushort uid,
+        byte fingerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (fingerId > 9)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fingerId), "Finger slots range from 0 through 9.");
+        }
+
+        var request = new byte[3];
+        BinaryPrimitives.WriteUInt16LittleEndian(request, uid);
+        request[2] = fingerId;
+        return await TryCommandAsync(ZkCommand.DeleteUserTemplate, request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes one fingerprint template by external user ID.</summary>
+    public async Task<bool> DeleteUserTemplateByIdAsync(
+        string userId,
+        byte fingerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        var users = await GetUsersAsync(cancellationToken).ConfigureAwait(false);
+        var user = users.FirstOrDefault(item => string.Equals(item.UserId, userId, StringComparison.Ordinal));
+        return user is not null && await DeleteUserTemplateAsync(user.Uid, fingerId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Saves one user and its fingerprint templates using the high-rate transfer protocol.</summary>
+    public Task SaveUserTemplateAsync(
+        ZkUser user,
+        IReadOnlyList<ZkFinger> fingers,
+        CancellationToken cancellationToken = default) =>
+        SaveUserTemplatesAsync([new ZkUserTemplates(user, fingers)], cancellationToken);
+
+    /// <summary>Saves multiple users and fingerprint templates using the high-rate transfer protocol.</summary>
+    public async Task SaveUserTemplatesAsync(
+        IReadOnlyList<ZkUserTemplates> userTemplates,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userTemplates);
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            var userData = new MemoryStream();
+            var tableData = new MemoryStream();
+            var templateData = new MemoryStream();
+            uint templateOffset = 0;
+
+            foreach (var entry in userTemplates)
+            {
+                ArgumentNullException.ThrowIfNull(entry);
+                ArgumentNullException.ThrowIfNull(entry.User);
+                ArgumentNullException.ThrowIfNull(entry.Fingers);
+                var userRecord = EncodeBulkUser(entry.User, _userPacketSize == 28 ? 28 : 72);
+                await userData.WriteAsync(userRecord, cancellationToken).ConfigureAwait(false);
+
+                foreach (var finger in entry.Fingers)
+                {
+                    ArgumentNullException.ThrowIfNull(finger);
+                    if (finger.FingerId > 9)
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(userTemplates), "Finger slots range from 0 through 9.");
+                    }
+
+                    if (finger.Template.Length > ushort.MaxValue)
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(userTemplates), "A fingerprint template cannot exceed 65535 bytes.");
+                    }
+
+                    var fingerData = new byte[sizeof(ushort) + finger.Template.Length];
+                    BinaryPrimitives.WriteUInt16LittleEndian(fingerData, checked((ushort)finger.Template.Length));
+                    finger.Template.CopyTo(fingerData, sizeof(ushort));
+
+                    var tableEntry = new byte[8];
+                    tableEntry[0] = 2;
+                    BinaryPrimitives.WriteUInt16LittleEndian(tableEntry.AsSpan(1, 2), entry.User.Uid);
+                    tableEntry[3] = checked((byte)(0x10 + finger.FingerId));
+                    BinaryPrimitives.WriteUInt32LittleEndian(tableEntry.AsSpan(4, 4), templateOffset);
+                    await tableData.WriteAsync(tableEntry, cancellationToken).ConfigureAwait(false);
+                    await templateData.WriteAsync(fingerData, cancellationToken).ConfigureAwait(false);
+                    templateOffset = checked(templateOffset + (uint)fingerData.Length);
+                }
+            }
+
+            var header = new byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0, 4), checked((uint)userData.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4, 4), checked((uint)tableData.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8, 4), checked((uint)templateData.Length));
+            using var transfer = new MemoryStream();
+            await transfer.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+            await transfer.WriteAsync(userData.ToArray(), cancellationToken).ConfigureAwait(false);
+            await transfer.WriteAsync(tableData.ToArray(), cancellationToken).ConfigureAwait(false);
+            await transfer.WriteAsync(templateData.ToArray(), cancellationToken).ConfigureAwait(false);
+
+            await SendWithBufferCoreAsync(transfer.ToArray(), cancellationToken).ConfigureAwait(false);
+            byte[] finalize = [12, 0, 0, 0, 0, 0, 8, 0];
+            var saved = await SendCommandCoreAsync(
+                ZkCommand.SaveUserTemplates,
+                finalize,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(saved, ZkCommand.SaveUserTemplates);
+            var refreshed = await SendCommandCoreAsync(
+                ZkCommand.RefreshData,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(refreshed, ZkCommand.RefreshData);
+        }
+        finally
+        {
+            _commandLock.Release();
+        }
+    }
+
     /// <summary>Reads all attendance records stored on the device.</summary>
     public async Task<IReadOnlyList<ZkAttendance>> GetAttendanceAsync(CancellationToken cancellationToken = default)
     {
@@ -390,9 +579,9 @@ public sealed class ZkClient : IAsyncDisposable
     /// <summary>Sets the device clock to the supplied local date and time.</summary>
     public async Task SetTimeAsync(DateTime timestamp, CancellationToken cancellationToken = default)
     {
-        if (timestamp.Year < 2000)
+        if (timestamp.Year is < 2000 or > 2099)
         {
-            throw new ArgumentOutOfRangeException(nameof(timestamp), "Device clock values must be in year 2000 or later.");
+            throw new ArgumentOutOfRangeException(nameof(timestamp), "Device clock values must be in the range 2000 through 2099.");
         }
 
         var encoded = checked((uint)(
@@ -507,6 +696,13 @@ public sealed class ZkClient : IAsyncDisposable
     public async Task RefreshDataAsync(CancellationToken cancellationToken = default) =>
         _ = await ExecuteCommandAsync(ZkCommand.RefreshData, cancellationToken: cancellationToken).ConfigureAwait(false);
 
+    /// <summary>Enables the device's legacy SDK build compatibility option.</summary>
+    public async Task<bool> SetSdkBuildCompatibilityAsync(CancellationToken cancellationToken = default) =>
+        await TryCommandAsync(
+            ZkCommand.WriteOption,
+            Encoding.ASCII.GetBytes("SDKBuild=1"),
+            cancellationToken).ConfigureAwait(false);
+
     /// <summary>Clears the device's temporary transfer buffer, not its stored records.</summary>
     public async Task FreeDataBufferAsync(CancellationToken cancellationToken = default) =>
         _ = await ExecuteCommandAsync(ZkCommand.FreeData, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -558,6 +754,101 @@ public sealed class ZkClient : IAsyncDisposable
         return true;
     }
 
+    /// <summary>
+    /// Starts fingerprint enrollment on the device and waits for the enrollment result.
+    /// This changes device state and prompts a person to interact with the sensor.
+    /// </summary>
+    public async Task<bool> EnrollUserAsync(
+        ushort uid,
+        byte fingerId = 0,
+        string? userId = null,
+        TimeSpan? enrollmentTimeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (fingerId > 9)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fingerId), "Finger slots range from 0 through 9.");
+        }
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            var users = await GetUsersAsync(cancellationToken).ConfigureAwait(false);
+            userId = users.FirstOrDefault(user => user.Uid == uid)?.UserId;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return false;
+            }
+        }
+
+        var timeout = enrollmentTimeout ?? TimeSpan.FromSeconds(60);
+        if (timeout <= TimeSpan.Zero && timeout != System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(enrollmentTimeout));
+        }
+
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            _ = await SendCommandCoreAsync(
+                ZkCommand.CancelCapture,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            var enrollmentRequest = EncodeEnrollmentRequest(userId, fingerId);
+            var start = await SendCommandCoreAsync(
+                ZkCommand.StartEnroll,
+                enrollmentRequest,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(start, ZkCommand.StartEnroll);
+
+            var attempts = 3;
+            var completed = false;
+            while (attempts > 0)
+            {
+                var firstResult = await ReceiveEnrollmentResultAsync(timeout, cancellationToken).ConfigureAwait(false);
+                if (firstResult is 0 or 4 or 6)
+                {
+                    break;
+                }
+
+                var secondResult = await ReceiveEnrollmentResultAsync(timeout, cancellationToken).ConfigureAwait(false);
+                if (secondResult is 4 or 6)
+                {
+                    break;
+                }
+
+                if (secondResult == 0x64)
+                {
+                    attempts--;
+                }
+            }
+
+            if (attempts == 0)
+            {
+                completed = await ReceiveEnrollmentResultAsync(timeout, cancellationToken).ConfigureAwait(false) == 0;
+            }
+
+            return completed;
+        }
+        finally
+        {
+            try
+            {
+                if (_transport is not null && IsConnected)
+                {
+                    await TrySendCommandCoreAsync(ZkCommand.RegisterEvent, new byte[4]).ConfigureAwait(false);
+                    await TrySendCommandCoreAsync(ZkCommand.CancelCapture, ReadOnlyMemory<byte>.Empty).ConfigureAwait(false);
+                    await TrySendCommandCoreAsync(ZkCommand.StartVerify, ReadOnlyMemory<byte>.Empty).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _commandLock.Release();
+            }
+        }
+    }
+
     /// <summary>Clears all attendance records from the device.</summary>
     public async Task ClearAttendanceAsync(CancellationToken cancellationToken = default) =>
         _ = await ExecuteCommandAsync(ZkCommand.ClearAttendanceLog, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -571,6 +862,131 @@ public sealed class ZkClient : IAsyncDisposable
         _ = await ExecuteCommandAsync(ZkCommand.ClearData, cancellationToken: cancellationToken).ConfigureAwait(false);
         _nextUid = 1;
         _nextUserId = "1";
+    }
+
+    /// <summary>
+    /// Streams live attendance events. A <see langword="null"/> item indicates that no
+    /// event arrived before the polling timeout. This operation holds the client session
+    /// for the lifetime of the enumeration; do not issue other commands concurrently.
+    /// </summary>
+    public async IAsyncEnumerable<ZkAttendance?> LiveCaptureAsync(
+        TimeSpan? pollTimeout = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var timeout = pollTimeout ?? TimeSpan.FromSeconds(10);
+        if (timeout <= TimeSpan.Zero && timeout != System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pollTimeout));
+        }
+
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var wasEnabled = IsEnabled;
+        var cleanupRequired = false;
+        try
+        {
+            EnsureConnected();
+            var memory = await GetMemoryInfoCoreAsync(cancellationToken).ConfigureAwait(false);
+            var users = await GetUsersCoreAsync(memory, cancellationToken).ConfigureAwait(false);
+
+            cleanupRequired = true;
+            _ = await SendCommandCoreAsync(
+                ZkCommand.CancelCapture,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            var verify = await SendCommandCoreAsync(
+                ZkCommand.StartVerify,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(verify, ZkCommand.StartVerify);
+            if (!IsEnabled)
+            {
+                var enabled = await SendCommandCoreAsync(
+                    ZkCommand.EnableDevice,
+                    ReadOnlyMemory<byte>.Empty,
+                    cancellationToken).ConfigureAwait(false);
+                EnsureSuccessful(enabled, ZkCommand.EnableDevice);
+                IsEnabled = true;
+            }
+
+            await RegisterEventsCoreAsync(ZkEventFlags.Attendance, cancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                ZkPacket? packet = null;
+                try
+                {
+                    using var pollCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    pollCancellation.CancelAfter(timeout);
+                    packet = await ReceivePacketCoreAsync(pollCancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Polling timeout: surface a null item and continue listening.
+                }
+                catch (ZkNetworkException exception) when (exception.InnerException is OperationCanceledException)
+                {
+                    // The transport's own timeout elapsed before the polling token.
+                }
+
+                if (packet is null)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                await SendAcknowledgementCoreAsync(cancellationToken).ConfigureAwait(false);
+                if (packet.Command != ZkCommand.RegisterEvent)
+                {
+                    continue;
+                }
+
+                var events = ZkRecordCodec.DecodeLiveEvents(packet.Data, users, _encoding);
+                foreach (var attendance in events)
+                {
+                    yield return attendance;
+                }
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (cleanupRequired && _transport is not null && IsConnected)
+                {
+                    try
+                    {
+                        await RegisterEventsCoreAsync(ZkEventFlags.None, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (ZkException)
+                    {
+                        // A disconnect can race cleanup; preserve the original iterator result.
+                    }
+
+                    if (!wasEnabled)
+                    {
+                        try
+                        {
+                            var disabled = await SendCommandCoreAsync(
+                                ZkCommand.DisableDevice,
+                                ReadOnlyMemory<byte>.Empty,
+                                CancellationToken.None).ConfigureAwait(false);
+                            if (IsSuccessful(disabled.Command))
+                            {
+                                IsEnabled = false;
+                            }
+                        }
+                        catch (ZkException)
+                        {
+                            // Best-effort restore of the state recorded before capture.
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _commandLock.Release();
+            }
+        }
     }
 
     /// <summary>Restarts the device.</summary>
@@ -952,6 +1368,167 @@ public sealed class ZkClient : IAsyncDisposable
         return extended;
     }
 
+    private byte[] EncodeBulkUser(ZkUser user, int packetSize)
+    {
+        var userId = string.IsNullOrEmpty(user.UserId)
+            ? user.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : user.UserId;
+        if (packetSize == 28)
+        {
+            if (!uint.TryParse(userId, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var numericUserId))
+            {
+                throw new ArgumentException("The selected device user layout requires a numeric user ID.", nameof(user));
+            }
+
+            if (!byte.TryParse(user.GroupId, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var groupId))
+            {
+                groupId = 0;
+            }
+
+            var record = new byte[29];
+            record[0] = 2;
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(1, 2), user.Uid);
+            record[3] = user.Privilege;
+            WriteFixed(user.Password, record.AsSpan(4, 5));
+            WriteFixed(user.Name, record.AsSpan(9, 8));
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(17, 4), user.Card);
+            record[22] = groupId;
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(25, 4), numericUserId);
+            return record;
+        }
+
+        var extended = new byte[73];
+        extended[0] = 2;
+        BinaryPrimitives.WriteUInt16LittleEndian(extended.AsSpan(1, 2), user.Uid);
+        extended[3] = user.Privilege;
+        WriteFixed(user.Password, extended.AsSpan(4, 8));
+        WriteFixed(user.Name, extended.AsSpan(12, 24));
+        BinaryPrimitives.WriteUInt32LittleEndian(extended.AsSpan(36, 4), user.Card);
+        extended[40] = 1;
+        WriteFixed(user.GroupId, extended.AsSpan(41, 7));
+        WriteFixed(userId, extended.AsSpan(49, 24));
+        return extended;
+    }
+
+    private async Task SendWithBufferCoreAsync(byte[] data, CancellationToken cancellationToken)
+    {
+        var cleared = await SendCommandCoreAsync(
+            ZkCommand.FreeData,
+            ReadOnlyMemory<byte>.Empty,
+            cancellationToken).ConfigureAwait(false);
+        EnsureSuccessful(cleared, ZkCommand.FreeData);
+
+        var size = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(size, checked((uint)data.Length));
+        var prepared = await SendCommandCoreAsync(
+            ZkCommand.PrepareData,
+            size,
+            cancellationToken).ConfigureAwait(false);
+        EnsureSuccessful(prepared, ZkCommand.PrepareData);
+
+        const int maxChunkSize = 1024;
+        for (var offset = 0; offset < data.Length; offset += maxChunkSize)
+        {
+            var length = Math.Min(maxChunkSize, data.Length - offset);
+            var sent = await SendCommandCoreAsync(
+                ZkCommand.Data,
+                data.AsMemory(offset, length),
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(sent, ZkCommand.Data);
+        }
+    }
+
+    private async Task RegisterEventsCoreAsync(
+        ZkEventFlags flags,
+        CancellationToken cancellationToken)
+    {
+        var data = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)flags);
+        var response = await SendCommandCoreAsync(
+            ZkCommand.RegisterEvent,
+            data,
+            cancellationToken).ConfigureAwait(false);
+        EnsureSuccessful(response, ZkCommand.RegisterEvent);
+    }
+
+    private async Task<ushort> ReceiveEnrollmentResultAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        ZkPacket response;
+        try
+        {
+            response = await ReceivePacketCoreAsync(timeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ZkNetworkException($"Fingerprint enrollment did not complete within {timeout}.");
+        }
+        catch (ZkNetworkException exception) when (exception.InnerException is OperationCanceledException)
+        {
+            throw new ZkNetworkException($"Fingerprint enrollment did not complete within {timeout}.", exception);
+        }
+
+        await SendAcknowledgementCoreAsync(cancellationToken).ConfigureAwait(false);
+        if (response.Command != ZkCommand.RegisterEvent || response.Data.Length < sizeof(ushort))
+        {
+            throw new ZkProtocolException("The device returned an invalid fingerprint enrollment event.");
+        }
+
+        return BinaryPrimitives.ReadUInt16LittleEndian(response.Data);
+    }
+
+    private byte[] EncodeEnrollmentRequest(string userId, byte fingerId)
+    {
+        if (_options.ForceUdp)
+        {
+            if (!uint.TryParse(userId, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var numericUserId))
+            {
+                throw new ArgumentException("UDP enrollment requires a numeric user ID.", nameof(userId));
+            }
+
+            var request = new byte[5];
+            BinaryPrimitives.WriteUInt32LittleEndian(request, numericUserId);
+            request[4] = fingerId;
+            return request;
+        }
+
+        var extended = new byte[26];
+        WriteFixed(userId, extended.AsSpan(0, 24));
+        extended[24] = fingerId;
+        extended[25] = 1;
+        return extended;
+    }
+
+    private async Task TrySendCommandCoreAsync(ZkCommand command, ReadOnlyMemory<byte> data)
+    {
+        try
+        {
+            _ = await SendCommandCoreAsync(command, data, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (ZkException)
+        {
+            // Cleanup commands are best-effort and must not hide the primary result.
+        }
+    }
+
+    private async Task SendAcknowledgementCoreAsync(CancellationToken cancellationToken)
+    {
+        var transport = _transport ?? throw new ZkConnectionException("The client is not connected.");
+        var packet = ZkProtocol.CreateCommand(
+            ZkCommand.AckOk,
+            ReadOnlySpan<byte>.Empty,
+            _sessionId,
+            ushort.MaxValue - 1,
+            out _);
+        await transport.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+    }
+
     private void WriteFixed(string value, Span<byte> destination)
     {
         var encoded = _encoding.GetBytes(value);
@@ -971,9 +1548,9 @@ public sealed class ZkClient : IAsyncDisposable
             await transport.SendAsync(packet, cancellationToken).ConfigureAwait(false);
             return await ReceivePacketCoreAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ZkNetworkException($"The device did not respond within {_options.Timeout}.");
+            throw new ZkNetworkException($"The device did not respond within {_options.Timeout}.", exception);
         }
         catch (IOException exception)
         {
@@ -995,9 +1572,9 @@ public sealed class ZkClient : IAsyncDisposable
             _replyId = response.ReplyId;
             return response;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ZkNetworkException($"The device did not respond within {_options.Timeout}.");
+            throw new ZkNetworkException($"The device did not respond within {_options.Timeout}.", exception);
         }
         catch (IOException exception)
         {

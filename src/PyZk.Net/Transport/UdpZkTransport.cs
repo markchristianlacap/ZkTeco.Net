@@ -30,9 +30,9 @@ internal sealed class UdpZkTransport(string host, int port, TimeSpan timeout) : 
         {
             response = await _client.ReceiveAsync(timeoutSource.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ZkNetworkException($"No UDP response was received within {timeout}.");
+            throw new ZkNetworkException($"No UDP response was received within {timeout}.", exception);
         }
 
         return response.Buffer;

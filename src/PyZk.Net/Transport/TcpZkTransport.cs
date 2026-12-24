@@ -14,7 +14,19 @@ internal sealed class TcpZkTransport(string host, int port, TimeSpan timeout) : 
     public async ValueTask ConnectAsync(CancellationToken cancellationToken)
     {
         using var timeoutSource = CreateTimeout(cancellationToken);
-        await _client.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false);
+        try
+        {
+            await _client.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ZkNetworkException($"TCP connection to {host}:{port} timed out after {timeout}.", exception);
+        }
+        catch (SocketException exception)
+        {
+            throw new ZkNetworkException($"Could not connect to {host}:{port} over TCP.", exception);
+        }
+
         _stream = _client.GetStream();
     }
 

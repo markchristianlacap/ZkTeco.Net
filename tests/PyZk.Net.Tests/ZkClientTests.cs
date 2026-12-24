@@ -233,6 +233,132 @@ public sealed class ZkClientTests
     }
 
     [Fact]
+    public async Task SaveUserTemplate_EncodesHighRateTransferBuffers()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1),
+            MakeResponse(ZkCommand.AckOk, 1, 2),
+            MakeResponse(ZkCommand.AckOk, 1, 3),
+            MakeResponse(ZkCommand.AckOk, 1, 4),
+            MakeResponse(ZkCommand.AckOk, 1, 5));
+        await using var client = CreateClient(transport, forceUdp: true);
+        await client.ConnectAsync();
+
+        await client.SaveUserTemplateAsync(
+            new ZkUser(3, "Lee", 0, "", "", "3", 0),
+            [new ZkFinger(3, 2, 1, new byte[] { 0xaa, 0xbb })]);
+
+        Assert.Equal(6, transport.SentPackets.Count);
+        var prepareData = ZkProtocol.ParsePacket(transport.SentPackets[2]);
+        Assert.Equal(ZkCommand.PrepareData, prepareData.Command);
+        Assert.Equal(53u, BinaryPrimitives.ReadUInt32LittleEndian(prepareData.Data));
+        var dataPacket = ZkProtocol.ParsePacket(transport.SentPackets[3]);
+        Assert.Equal(ZkCommand.Data, dataPacket.Command);
+        Assert.Equal(53, dataPacket.Data.Length);
+        Assert.Equal((uint)29, BinaryPrimitives.ReadUInt32LittleEndian(dataPacket.Data));
+        Assert.Equal((uint)8, BinaryPrimitives.ReadUInt32LittleEndian(dataPacket.Data.AsSpan(4, 4)));
+        Assert.Equal((uint)4, BinaryPrimitives.ReadUInt32LittleEndian(dataPacket.Data.AsSpan(8, 4)));
+        Assert.Equal((byte)2, dataPacket.Data[12]);
+        Assert.Equal((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(dataPacket.Data.AsSpan(13, 2)));
+        Assert.Equal((byte)0x12, dataPacket.Data[12 + 29 + 3]);
+        Assert.Equal((uint)0, BinaryPrimitives.ReadUInt32LittleEndian(dataPacket.Data.AsSpan(12 + 29 + 4, 4)));
+        Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(dataPacket.Data.AsSpan(12 + 29 + 8, 2)));
+        Assert.Equal(new byte[] { 0xaa, 0xbb }, dataPacket.Data[(12 + 29 + 8 + 2)..]);
+        var save = ZkProtocol.ParsePacket(transport.SentPackets[4]);
+        Assert.Equal(ZkCommand.SaveUserTemplates, save.Command);
+        Assert.Equal(new byte[] { 12, 0, 0, 0, 0, 0, 8, 0 }, save.Data);
+    }
+
+    [Fact]
+    public async Task GetUserTemplate_ParsesDirectTemplateResponse()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.Data, 1, 1, [0xaa, 0xbb, 0]));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        var finger = await client.GetUserTemplateAsync(3, 2);
+
+        Assert.NotNull(finger);
+        Assert.Equal((ushort)3, finger.Uid);
+        Assert.Equal((byte)2, finger.FingerId);
+        Assert.Equal(new byte[] { 0xaa, 0xbb }, finger.Template);
+    }
+
+    [Fact]
+    public async Task LiveCapture_AcknowledgesEventsAndUnregistersWhenEnumerationStops()
+    {
+        byte[] eventData = [42, 0, 1, 2, 26, 12, 24, 10, 11, 12];
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo()),
+            MakeResponse(ZkCommand.AckOk, 1, 2),
+            MakeResponse(ZkCommand.AckOk, 1, 3),
+            MakeResponse(ZkCommand.AckOk, 1, 4),
+            MakeResponse(ZkCommand.RegisterEvent, 1, 5, eventData),
+            MakeResponse(ZkCommand.AckOk, 1, 6));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        ZkAttendance? received = null;
+        await foreach (var attendance in client.LiveCaptureAsync(TimeSpan.FromSeconds(1)))
+        {
+            received = attendance;
+            break;
+        }
+
+        Assert.NotNull(received);
+        Assert.Equal("42", received.UserId);
+        Assert.Equal(new DateTime(2026, 12, 24, 10, 11, 12), received.Timestamp);
+        Assert.Equal(ZkCommand.AckOk, ZkProtocol.ParsePacket(transport.SentPackets[5]).Command);
+        var unregister = ZkProtocol.ParsePacket(transport.SentPackets[6]);
+        Assert.Equal(ZkCommand.RegisterEvent, unregister.Command);
+        Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(unregister.Data));
+    }
+
+    [Fact]
+    public async Task EnrollUser_UsesUdpRequestAndCleansUpAfterSuccessfulEvents()
+    {
+        var scriptedResponses = new List<byte[]>
+        {
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1),
+            MakeResponse(ZkCommand.AckOk, 1, 2)
+        };
+        ushort replyId = 3;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            scriptedResponses.Add(MakeEnrollmentEvent(replyId++, 0x64));
+            scriptedResponses.Add(MakeEnrollmentEvent(replyId++, 0x64));
+        }
+
+        scriptedResponses.Add(MakeEnrollmentEvent(replyId++, 0));
+        scriptedResponses.Add(MakeResponse(ZkCommand.AckOk, 1, replyId++));
+        scriptedResponses.Add(MakeResponse(ZkCommand.AckOk, 1, replyId++));
+        scriptedResponses.Add(MakeResponse(ZkCommand.AckOk, 1, replyId));
+        var transport = new ScriptedTransport([.. scriptedResponses]);
+        await using var client = CreateClient(transport, forceUdp: true);
+        await client.ConnectAsync();
+
+        var completed = await client.EnrollUserAsync(
+            37,
+            fingerId: 3,
+            userId: "37",
+            enrollmentTimeout: TimeSpan.FromSeconds(1));
+
+        Assert.True(completed);
+        var request = ZkProtocol.ParsePacket(transport.SentPackets[2]);
+        Assert.Equal(ZkCommand.StartEnroll, request.Command);
+        Assert.Equal(37u, BinaryPrimitives.ReadUInt32LittleEndian(request.Data));
+        Assert.Equal((byte)3, request.Data[4]);
+        Assert.Equal(ZkCommand.RegisterEvent, ZkProtocol.ParsePacket(transport.SentPackets[^3]).Command);
+        Assert.Equal(ZkCommand.CancelCapture, ZkProtocol.ParsePacket(transport.SentPackets[^2]).Command);
+        Assert.Equal(ZkCommand.StartVerify, ZkProtocol.ParsePacket(transport.SentPackets[^1]).Command);
+    }
+
+    [Fact]
     public async Task SetTime_EncodesDeviceDateAsLittleEndian()
     {
         var transport = new ScriptedTransport(
@@ -328,6 +454,13 @@ public sealed class ZkClientTests
         var packedTime = EncodeTime(timestamp);
         BinaryPrimitives.WriteUInt32LittleEndian(record.Slice(3, 4), packedTime);
         return data;
+    }
+
+    private static byte[] MakeEnrollmentEvent(ushort replyId, ushort result)
+    {
+        var data = new byte[6];
+        BinaryPrimitives.WriteUInt16LittleEndian(data, result);
+        return MakeResponse(ZkCommand.RegisterEvent, 1, replyId, data);
     }
 
     private static uint EncodeTime(DateTime time) => checked((uint)(

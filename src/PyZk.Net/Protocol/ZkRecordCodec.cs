@@ -170,6 +170,40 @@ public static class ZkRecordCodec
         return attendances;
     }
 
+    /// <summary>Parses the variable-size attendance event returned by live capture.</summary>
+    public static IReadOnlyList<ZkAttendance> DecodeLiveEvents(
+        ReadOnlySpan<byte> data,
+        IReadOnlyList<ZkUser>? users = null,
+        Encoding? encoding = null)
+    {
+        if (data.IsEmpty)
+        {
+            return Array.Empty<ZkAttendance>();
+        }
+
+        encoding ??= Encoding.UTF8;
+        var usersById = users?.GroupBy(user => user.UserId)
+            .ToDictionary(group => group.Key, group => group.First()) ?? new Dictionary<string, ZkUser>();
+        var usersByUid = users?.ToDictionary(user => user.Uid) ?? new Dictionary<ushort, ZkUser>();
+        var events = new List<ZkAttendance>();
+        var offset = 0;
+        while (offset < data.Length)
+        {
+            var remaining = data.Length - offset;
+            var recordSize = remaining switch
+            {
+                10 or 12 or 14 or 32 or 36 or 37 => remaining,
+                >= 52 => 52,
+                _ => throw new ZkProtocolException($"Unsupported live event size: {remaining} bytes.")
+            };
+            var record = data.Slice(offset, recordSize);
+            events.Add(DecodeLiveEventRecord(record, usersById, usersByUid, encoding));
+            offset += recordSize;
+        }
+
+        return events;
+    }
+
     /// <summary>Decodes a device-packed 4-byte date/time value.</summary>
     public static DateTime DecodePackedTime(ReadOnlySpan<byte> data)
     {
@@ -286,6 +320,65 @@ public static class ZkRecordCodec
             record[26],
             record[31],
             uid);
+    }
+
+    private static ZkAttendance DecodeLiveEventRecord(
+        ReadOnlySpan<byte> record,
+        IReadOnlyDictionary<string, ZkUser> usersById,
+        IReadOnlyDictionary<ushort, ZkUser> usersByUid,
+        Encoding encoding)
+    {
+        string userId;
+        ushort uid;
+        byte status;
+        byte punch;
+        ReadOnlySpan<byte> timestamp;
+
+        switch (record.Length)
+        {
+            case 10:
+                uid = BinaryPrimitives.ReadUInt16LittleEndian(record[..2]);
+                status = record[2];
+                punch = record[3];
+                timestamp = record.Slice(4, 6);
+                userId = usersByUid.TryGetValue(uid, out var user10)
+                    ? user10.UserId
+                    : uid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            case 12:
+                var numericId = BinaryPrimitives.ReadUInt32LittleEndian(record[..4]);
+                userId = numericId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var user12 = usersById.GetValueOrDefault(userId);
+                uid = user12?.Uid ?? 0;
+                status = record[4];
+                punch = record[5];
+                timestamp = record.Slice(6, 6);
+                break;
+            case 14:
+                uid = BinaryPrimitives.ReadUInt16LittleEndian(record[..2]);
+                status = record[2];
+                punch = record[3];
+                timestamp = record.Slice(4, 6);
+                userId = usersByUid.TryGetValue(uid, out var user14)
+                    ? user14.UserId
+                    : uid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            case 32:
+            case 36:
+            case 37:
+            case 52:
+                userId = DecodeNullTerminated(record[..24], encoding);
+                var user = usersById.GetValueOrDefault(userId);
+                uid = user?.Uid ?? (ushort.TryParse(userId, out var parsedUid) ? parsedUid : (ushort)0);
+                status = record[24];
+                punch = record[25];
+                timestamp = record.Slice(26, 6);
+                break;
+            default:
+                throw new ZkProtocolException($"Unsupported live event size: {record.Length} bytes.");
+        }
+
+        return new ZkAttendance(userId, DecodeCalendarTime(timestamp), status, punch, uid);
     }
 
     private static string DecodeNullTerminated(ReadOnlySpan<byte> data, Encoding encoding)

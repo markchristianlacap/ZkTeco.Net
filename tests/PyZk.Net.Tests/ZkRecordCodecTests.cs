@@ -155,6 +155,59 @@ public sealed class ZkRecordCodecTests
         Assert.Equal(new byte[] { 0xaa, 0xbb, 0xcc }, finger.Template);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(14)]
+    [InlineData(32)]
+    [InlineData(36)]
+    [InlineData(37)]
+    [InlineData(52)]
+    public void DecodeLiveEvents_ParsesVariableEventLayouts(int recordSize)
+    {
+        var record = new byte[recordSize];
+        if (recordSize <= 14)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(record, 42);
+            if (recordSize == 12)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(record, 42);
+                record[4] = 3;
+                record[5] = 4;
+                WriteCalendarTime(record.AsSpan(6, 6));
+            }
+            else if (recordSize == 10)
+            {
+                record[2] = 3;
+                record[3] = 4;
+                WriteCalendarTime(record.AsSpan(4, 6));
+            }
+            else
+            {
+                record[2] = 3;
+                record[3] = 4;
+                WriteCalendarTime(record.AsSpan(4, 6));
+            }
+        }
+        else
+        {
+            Encoding.ASCII.GetBytes("worker-42").CopyTo(record);
+            record[24] = 3;
+            record[25] = 4;
+            WriteCalendarTime(record.AsSpan(26, 6));
+        }
+
+        var expectedUserId = recordSize == 12 ? "42" : "worker-42";
+        var users = new[] { new ZkUser(42, "Worker", 0, "", "", expectedUserId, 0) };
+        var attendance = Assert.Single(ZkRecordCodec.DecodeLiveEvents(record, users));
+
+        Assert.Equal(new DateTime(2026, 12, 24, 10, 11, 12), attendance.Timestamp);
+        Assert.Equal((byte)3, attendance.Status);
+        Assert.Equal((byte)4, attendance.Punch);
+        Assert.Equal(expectedUserId, attendance.UserId);
+        Assert.Equal((ushort)42, attendance.Uid);
+    }
+
     private static byte[] CreateUserData(int recordSize)
     {
         var data = new byte[sizeof(uint) + recordSize];
@@ -170,5 +223,15 @@ public sealed class ZkRecordCodecTests
             + (time.Minute * 60)
             + time.Second));
         BinaryPrimitives.WriteUInt32LittleEndian(destination, encoded);
+    }
+
+    private static void WriteCalendarTime(Span<byte> destination)
+    {
+        destination[0] = 26;
+        destination[1] = 12;
+        destination[2] = 24;
+        destination[3] = 10;
+        destination[4] = 11;
+        destination[5] = 12;
     }
 }

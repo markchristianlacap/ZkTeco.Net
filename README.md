@@ -2,7 +2,7 @@
 
 An unofficial, async-first .NET client for ZKTeco-compatible attendance devices. This project ports the public functionality of [fananimi/pyzk](https://github.com/fananimi/pyzk) to .NET 11 and is licensed under GPL-2.0-only.
 
-> **Early development:** Connection/session handling, transport, device metadata, clock and memory reads, bulk reads, and initial user/device commands are implemented. Fingerprint upload, single-template operations, live capture, and enrollment remain in progress. Device compatibility depends on firmware and has not yet been validated against hardware.
+> **Early development:** Connection/session handling, TCP/UDP transport, metadata, bulk reads, user operations, template transfer, enrollment, and live capture are implemented with simulated protocol tests. Hardware compatibility has not yet been validated.
 
 ## Current API
 
@@ -31,6 +31,8 @@ await device.DisconnectAsync();
 
 The client also exposes device clock updates, user create/update/delete, attendance clearing, display/voice commands, door control, and maintenance operations. These calls can modify device state; `ClearAllDataAsync` erases users, attendance, and fingerprint data and cannot be undone.
 
+`GetUserTemplateAsync`, `SaveUserTemplateAsync`, `SaveUserTemplatesAsync`, `EnrollUserAsync`, and `LiveCaptureAsync` cover individual templates, high-rate template transfer, enrollment, and realtime attendance events. Enrollment and live capture alter the device's current operating mode; avoid running them against a production terminal without an approved maintenance window.
+
 UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tokens can be passed to asynchronous operations. A client serializes commands on its session because devices use a single reply sequence.
 
 `GetAttendanceAsync` reads and correlates the device's user list before decoding attendance rows. User names, IDs, passwords, attendance events, and biometric templates may be sensitive; do not log or commit device data without sanitizing it.
@@ -40,6 +42,18 @@ UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tok
 ```sh
 dotnet test PyZk.Net.sln
 ```
+
+### Read-only device probe
+
+The sample reads metadata, user records, and attendance records, but prints only metadata and counts. Fingerprint templates are read only when explicitly enabled. It is read-only with respect to stored device records.
+
+```sh
+PYZK_DEVICE_HOST=192.168.1.201 \
+PYZK_DEVICE_PASSWORD=0 \
+dotnet run --project samples/PyZk.Net.ReadOnlyProbe
+```
+
+Set `PYZK_DEVICE_PORT` to override port 4370, `PYZK_DEVICE_UDP=true` to force UDP, or `PYZK_READ_FINGERPRINTS=true` to opt into reading biometric templates. The probe does not create, update, or delete device records.
 
 Device operations that modify records or device state will be explicitly documented. Automated tests should use a simulated transport; hardware integration checks are intended to be read-only unless a test is explicitly designed and authorized otherwise.
 
