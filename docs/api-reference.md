@@ -1,12 +1,12 @@
 # API reference
 
-The package includes XML documentation for IDE tooltips and IntelliSense. This reference summarizes the public API; `ZkTeco.Net.xml` contains member-level documentation.
+The NuGet package includes XML documentation for IDE tooltips and IntelliSense. This page summarizes the public API; `ZkTeco.Net.xml` contains member-level comments for individual members.
 
 ## `ZkClientOptions`
 
-Create one options object per device. `Host` is required. TCP is the default; set `ForceUdp` only when the target requires UDP. The default operation timeout is 60 seconds.
+Create an options object for each device. `Host` is required. TCP is the default; set `ForceUdp` when the device requires UDP. The default operation timeout is 60 seconds.
 
-`Password` is the device's numeric communication key. It is not encryption: the legacy protocol does not protect traffic with TLS.
+`Password` is the device's numeric communication key. It does not encrypt traffic; the legacy protocol does not provide TLS.
 
 ## `ZkClient`
 
@@ -16,11 +16,11 @@ Create one options object per device. `Host` is required. TCP is the default; se
 | --- | --- |
 | `ConnectAsync(token)` | Opens the selected transport, negotiates a session, and authenticates if requested. |
 | `DisconnectAsync(token)` | Sends the protocol exit command and closes the transport. |
-| `DisposeAsync()` | Closes the transport without sending data mutations. |
+| `DisposeAsync()` | Closes the transport without sending the protocol exit command. |
 | `IsConnected`, `SessionId`, `IsEnabled` | Current session/device state. |
 | `ExecuteCommandAsync(command, data, token)` | Low-level command API for commands without a typed wrapper. It can invoke destructive commands. |
 
-Commands on a client instance are serialized because a terminal session has one reply sequence. `LiveCaptureAsync` reserves the session for the duration of enumeration; other operations on the same client wait until enumeration ends.
+Commands on a client instance are serialized because a terminal session has one reply sequence. `LiveCaptureAsync` reserves the session while it is being enumerated; other operations on that client wait until enumeration ends.
 
 ### Device information and reads
 
@@ -39,7 +39,7 @@ Commands on a client instance are serialized because a terminal session has one 
 | `GetUserTemplateAsync(uid, fingerId)`, `GetUserTemplateByIdAsync(userId, fingerId)` | One template or `null` if not found. |
 | `GetLockStateAsync` | Whether the device acknowledges the door-state query. The current implementation does not decode a separate open/closed value. |
 
-The reader supports the user record widths 28, 72, and 120 bytes; attendance widths 8, 16, and 40 bytes. Status and punch values are raw bytes because their semantics vary across firmware.
+The reader supports user record widths of 28, 72, and 120 bytes and attendance record widths of 8, 16, and 40 bytes. Status and punch values are raw bytes because their meanings vary by firmware.
 
 ### User and template writes
 
@@ -52,7 +52,7 @@ The reader supports the user record widths 28, 72, and 120 bytes; attendance wid
 | `DeleteUserTemplateAsync(uid, fingerId)`, `DeleteUserTemplateByIdAsync(userId, fingerId)` | Deletes a biometric template. |
 | `EnrollUserAsync(uid, fingerId, ...)` | Starts interactive fingerprint enrollment on the terminal. |
 
-Enrollment return values reflect the device event sequence and may vary by firmware. Read templates after enrollment to verify the stored result. Write operations have not been validated across device models.
+Enrollment return values reflect the device's event sequence and may vary by firmware. Read templates after enrollment to verify the result. Write operations have not been validated across device models.
 
 ### Device control and maintenance
 
@@ -68,16 +68,16 @@ Enrollment return values reflect the device event sequence and may vary by firmw
 | `ClearAllDataAsync()` | Permanently erases users, attendance, and fingerprint data. |
 | `RestartAsync()`, `PowerOffAsync()` | Reboot or power off the terminal. |
 
-Back up required data before invoking an erase operation.
+Back up any data you need before invoking an erase operation. These operations cannot be undone.
 
 ### Live attendance
 
-`LiveCaptureAsync(pollTimeout, token)` returns `IAsyncEnumerable<ZkAttendance?>`. A `null` element means the polling interval elapsed without an event. Breaking out of enumeration or cancelling the token unregisters events and attempts to restore the prior enabled state.
+`LiveCaptureAsync(pollTimeout, token)` returns `IAsyncEnumerable<ZkAttendance?>`. A `null` item means the polling interval elapsed without an event. Ending enumeration early or cancelling the token unregisters events and attempts to restore the device's previous enabled state.
 
 ## Models
 
-- `ZkUser`: UID, external ID, name, privilege, password, group, and card. **The password field is sensitive.**
-- `ZkAttendance`: external ID, unspecified-local `DateTime`, raw status/punch bytes, and UID.
+- `ZkUser`: UID, external ID, name, privilege, password, group, and card number. **The password field is sensitive.**
+- `ZkAttendance`: external ID, `DateTime` with unspecified kind, raw status and punch bytes, and UID.
 - `ZkFinger`: UID, finger slot, valid flag, and raw template bytes.
 - `ZkUserTemplates`: one user and its templates for high-rate upload.
 - `ZkMemoryInfo`: user/finger/attendance/card counts and capacities, plus optional face counters.
@@ -86,7 +86,7 @@ Back up required data before invoking an erase operation.
 
 ## Protocol utilities
 
-`ZkProtocol` exposes packet serialization, TCP framing, checksum, and communication-key helpers:
+`ZkProtocol` provides packet serialization, TCP framing, checksum, and communication-key helpers:
 
 | Method | Purpose |
 | --- | --- |
@@ -96,7 +96,7 @@ Back up required data before invoking an erase operation.
 | `ParsePacket(packet)` | Decodes an inner packet into `ZkPacket`. |
 | `CreateCommunicationKey(key, sessionId, ticks)` | Creates the 4-byte Comm Key authentication response. |
 
-`ZkRecordCodec` provides pure decoding methods for offline tools and tests:
+`ZkRecordCodec` provides decoding methods for offline tools and tests:
 
 | Method | Input/behavior |
 | --- | --- |
@@ -116,4 +116,4 @@ Back up required data before invoking an erase operation.
 - `ZkResponseException`: device returned a failure status.
 - `ZkProtocolException`: malformed or unsupported packet/data layout.
 
-All derive from `ZkException` except `ZkProtocolException`, which is in `ZkTeco.Net.Protocol`.
+All listed exceptions derive from `ZkException` except `ZkProtocolException`, which is in the `ZkTeco.Net.Protocol` namespace.
