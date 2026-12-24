@@ -37,7 +37,7 @@ var attendance = await device.GetAttendanceAsync();
 Console.WriteLine($"{firmware}: {users.Count} users, {attendance.Count} attendance rows");
 ```
 
-`await using` closes the transport if an exception occurs. To send the protocol exit command explicitly, call `DisconnectAsync` before leaving the scope.
+`await using` closes the transport if an exception occurs. Call `DisconnectAsync` to send the protocol exit command before leaving the scope.
 
 ## Connection options
 

@@ -25,17 +25,16 @@ var memory = await device.GetMemoryInfoAsync();
 Console.WriteLine($"Users: {memory.Users}/{memory.UserCapacity}");
 var users = await device.GetUsersAsync();
 var attendance = await device.GetAttendanceAsync();
-var fingerprints = await device.GetFingerprintsAsync();
 await device.DisconnectAsync();
 ```
 
-The client also exposes device clock updates, user create/update/delete, attendance clearing, display/voice commands, door control, and maintenance operations. These calls can modify device state; `ClearAllDataAsync` erases users, attendance, and fingerprint data and cannot be undone.
+The API also includes clock updates, user management, attendance clearing, display and voice commands, door control, and maintenance operations. Review [Safety and compatibility](docs/safety-and-compatibility.md) before using device-changing methods; `ClearAllDataAsync` permanently erases stored records.
 
-`GetUserTemplateAsync`, `SaveUserTemplateAsync`, `SaveUserTemplatesAsync`, `EnrollUserAsync`, and `LiveCaptureAsync` cover individual templates, high-rate template transfer, enrollment, and realtime attendance events. Enrollment and live capture alter the device's current operating mode; avoid running them against a production terminal without an approved maintenance window.
+`GetUserTemplateAsync`, `SaveUserTemplateAsync`, `SaveUserTemplatesAsync`, `EnrollUserAsync`, and `LiveCaptureAsync` support individual templates, high-rate template transfer, enrollment, and realtime attendance events. Enrollment and live capture change the terminal's operating mode and should be scheduled appropriately.
 
 UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tokens can be passed to asynchronous operations. A client serializes commands on its session because devices use a single reply sequence.
 
-`GetAttendanceAsync` reads and correlates the device's user list before decoding attendance rows. User names, IDs, passwords, attendance events, and biometric templates may be sensitive; do not log or commit device data without sanitizing it.
+`GetAttendanceAsync` reads and correlates the device's user list before decoding attendance rows. See [Safety and compatibility](docs/safety-and-compatibility.md) for data-handling guidance.
 
 ## Development
 
@@ -53,7 +52,7 @@ The package includes generated XML API comments for IntelliSense.
 
 ### Read-only device probe
 
-The sample reads metadata, user records, and attendance records, and prints user IDs/names and attendance details. It never prints user passwords or fingerprint template bytes. Fingerprint templates are read only when explicitly enabled. Output contains personal data; handle it locally and redact it before sharing.
+The sample reads metadata, user records, and attendance records, and prints user IDs/names and attendance details. Fingerprint templates are read only when explicitly enabled.
 
 ```sh
 ZKTECO_DEVICE_HOST=192.168.1.201 \
@@ -63,7 +62,7 @@ dotnet run --project ZkTeco.Net.Sample
 
 Set `ZKTECO_DEVICE_PORT` to override port 4370, `ZKTECO_DEVICE_UDP=true` to force UDP, or `ZKTECO_READ_FINGERPRINTS=true` to opt into reading biometric templates. The probe does not create, update, or delete device records.
 
-Device operations that modify records or device state will be explicitly documented. Automated tests should use a simulated transport; hardware integration checks are intended to be read-only unless a test is explicitly designed and authorized otherwise.
+Device-changing operations are documented individually. Automated tests use a simulated transport; hardware integration checks are read-only unless write testing has been explicitly authorized.
 
 ## License and attribution
 

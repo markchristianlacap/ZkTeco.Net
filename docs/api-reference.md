@@ -1,6 +1,6 @@
 # API reference
 
-The package emits XML documentation for IDE tooltips and IntelliSense. This page summarizes the public entry points; the generated `ZkTeco.Net.xml` contains member-level comments.
+The package includes XML documentation for IDE tooltips and IntelliSense. This reference summarizes the public API; `ZkTeco.Net.xml` contains member-level documentation.
 
 ## `ZkClientOptions`
 
@@ -18,9 +18,9 @@ Create one options object per device. `Host` is required. TCP is the default; se
 | `DisconnectAsync(token)` | Sends the protocol exit command and closes the transport. |
 | `DisposeAsync()` | Closes the transport without sending data mutations. |
 | `IsConnected`, `SessionId`, `IsEnabled` | Current session/device state. |
-| `ExecuteCommandAsync(command, data, token)` | Low-level command escape hatch. Can invoke destructive commands; prefer typed methods. |
+| `ExecuteCommandAsync(command, data, token)` | Low-level command API for commands without a typed wrapper. It can invoke destructive commands. |
 
-Commands on a client instance are serialized because a terminal session has one reply sequence. `LiveCaptureAsync` holds the session for the duration of enumeration; do not issue other commands concurrently.
+Commands on a client instance are serialized because a terminal session has one reply sequence. `LiveCaptureAsync` reserves the session for the duration of enumeration; other operations on the same client wait until enumeration ends.
 
 ### Device information and reads
 
@@ -37,7 +37,7 @@ Commands on a client instance are serialized because a terminal session has one 
 | `GetAttendanceAsync` | Full attendance table in `ZkAttendance` records; there is no server-side date filter. |
 | `GetFingerprintsAsync`, `GetTemplatesAsync` | All `ZkFinger` templates. Template bytes are sensitive biometric data. |
 | `GetUserTemplateAsync(uid, fingerId)`, `GetUserTemplateByIdAsync(userId, fingerId)` | One template or `null` if not found. |
-| `GetLockStateAsync` | Whether the device acknowledges the door-state query; this API does not decode an open/closed payload. |
+| `GetLockStateAsync` | Whether the device acknowledges the door-state query. The current implementation does not decode a separate open/closed value. |
 
 The reader supports the user record widths 28, 72, and 120 bytes; attendance widths 8, 16, and 40 bytes. Status and punch values are raw bytes because their semantics vary across firmware.
 
@@ -52,7 +52,7 @@ The reader supports the user record widths 28, 72, and 120 bytes; attendance wid
 | `DeleteUserTemplateAsync(uid, fingerId)`, `DeleteUserTemplateByIdAsync(userId, fingerId)` | Deletes a biometric template. |
 | `EnrollUserAsync(uid, fingerId, ...)` | Starts interactive fingerprint enrollment on the terminal. |
 
-Enrollment return values reflect the device's event sequence and may not be reliable on every firmware. Verify enrollment by reading templates afterward. Writes have not been hardware-validated across models.
+Enrollment return values reflect the device event sequence and may vary by firmware. Read templates after enrollment to verify the stored result. Write operations have not been validated across device models.
 
 ### Device control and maintenance
 
@@ -64,9 +64,11 @@ Enrollment return values reflect the device's event sequence and may not be reli
 | `TestVoiceAsync(index)`, `WriteLcdAsync(line, text)`, `ClearLcdAsync` | Device feedback/display operations. |
 | `VerifyUserAsync`, `CancelCaptureAsync`, `RegisterEventsAsync(flags)` | Change verification, capture, or event-registration state. |
 | `RefreshDataAsync`, `FreeDataBufferAsync`, `SetSdkBuildCompatibilityAsync` | Protocol maintenance/compatibility commands. |
-| `ClearAttendanceAsync()` | **Irreversibly erases all attendance records.** |
-| `ClearAllDataAsync()` | **Irreversibly erases users, attendance, and fingerprint data.** |
+| `ClearAttendanceAsync()` | Permanently erases all attendance records. |
+| `ClearAllDataAsync()` | Permanently erases users, attendance, and fingerprint data. |
 | `RestartAsync()`, `PowerOffAsync()` | Reboot or power off the terminal. |
+
+Back up required data before invoking an erase operation.
 
 ### Live attendance
 

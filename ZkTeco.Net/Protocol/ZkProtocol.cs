@@ -21,7 +21,7 @@ public static class ZkProtocol
 
     /// <summary>
     /// Builds a command packet. The returned reply ID is the sequence value written to
-    /// the packet; the checksum follows pyzk's original packet construction behavior.
+    /// the packet; checksum calculation follows the protocol's reference reply-counter ordering.
     /// </summary>
     /// <param name="command">Command or response code to write to the header.</param>
     /// <param name="data">Command payload, excluding the protocol header.</param>

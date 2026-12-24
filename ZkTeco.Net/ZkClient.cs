@@ -137,8 +137,8 @@ public sealed class ZkClient : IAsyncDisposable
 
     /// <summary>Sends a raw protocol command on the active session.</summary>
     /// <remarks>
-    /// Use typed methods when available. This escape hatch can invoke commands that modify or erase
-    /// device data; inspect the command before sending it. The client serializes commands per session.
+    /// This low-level API can invoke commands that modify or erase device data. Prefer typed methods
+    /// where available. Commands are serialized per session.
     /// </remarks>
     /// <param name="command">Command identifier to send.</param>
     /// <param name="data">Command-specific payload, excluding the protocol header.</param>
@@ -917,17 +917,14 @@ public sealed class ZkClient : IAsyncDisposable
         return true;
     }
 
-    /// <summary>
-    /// Starts fingerprint enrollment on the device and waits for the enrollment result.
-    /// This changes device state and prompts a person to interact with the sensor.
-    /// </summary>
+    /// <summary>Starts fingerprint enrollment and waits for the device result.</summary>
     /// <param name="uid">Device-internal user index.</param>
     /// <param name="fingerId">Finger slot number, from 0 through 9.</param>
     /// <param name="userId">External/PIN ID; looked up from the user list when omitted.</param>
     /// <param name="enrollmentTimeout">Maximum wait for each enrollment event; defaults to 60 seconds.</param>
     /// <param name="cancellationToken">Token used to cancel enrollment and trigger best-effort cleanup.</param>
     /// <returns>The success state reported by the enrollment event sequence. Verify the stored template separately on firmware with inconsistent event reporting.</returns>
-    /// <remarks>Enrollment changes the terminal's current mode and requires a person at the device.</remarks>
+    /// <remarks>Enrollment changes the terminal mode and requires in-person interaction with the sensor.</remarks>
     public async Task<bool> EnrollUserAsync(
         ushort uid,
         byte fingerId = 0,
@@ -1026,8 +1023,7 @@ public sealed class ZkClient : IAsyncDisposable
         _ = await ExecuteCommandAsync(ZkCommand.ClearAttendanceLog, cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// DANGER: erases all user, attendance, and fingerprint data from the device.
-    /// This operation cannot be undone.
+    /// Permanently erases all user, attendance, and fingerprint data from the device.
     /// </summary>
     /// <param name="cancellationToken">Token used to cancel the command.</param>
     public async Task ClearAllDataAsync(CancellationToken cancellationToken = default)
@@ -1039,8 +1035,8 @@ public sealed class ZkClient : IAsyncDisposable
 
     /// <summary>
     /// Streams live attendance events. A <see langword="null"/> item indicates that no
-    /// event arrived before the polling timeout. This operation holds the client session
-    /// for the lifetime of the enumeration; do not issue other commands concurrently.
+    /// event arrived before the polling timeout. The client session remains reserved while
+    /// the stream is active; other commands on this client wait until enumeration ends.
     /// </summary>
     /// <param name="pollTimeout">Maximum time to wait for an event before yielding <see langword="null"/>; defaults to 10 seconds.</param>
     /// <param name="cancellationToken">Token used to stop the stream and restore capture/event state.</param>
