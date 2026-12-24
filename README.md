@@ -45,7 +45,7 @@ dotnet test PyZk.Net.sln
 
 ### Read-only device probe
 
-The sample reads metadata, user records, and attendance records, but prints only metadata and counts. Fingerprint templates are read only when explicitly enabled. It is read-only with respect to stored device records.
+The sample reads metadata, user records, and attendance records, and prints user IDs/names and attendance details. It never prints user passwords or fingerprint template bytes. Fingerprint templates are read only when explicitly enabled. Output contains personal data; handle it locally and redact it before sharing.
 
 ```sh
 PYZK_DEVICE_HOST=192.168.1.201 \

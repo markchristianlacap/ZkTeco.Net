@@ -1,4 +1,5 @@
-// Read-only hardware smoke test; does not print or persist user/attendance contents.
+// Read-only hardware probe; prints requested user/attendance fields but never passwords/templates.
+using System.Text.Json;
 using PyZk.Net;
 
 var host = Environment.GetEnvironmentVariable("PYZK_DEVICE_HOST");
@@ -45,9 +46,23 @@ try
     Console.WriteLine("Reading user records...");
     var users = await device.GetUsersAsync();
     Console.WriteLine($"User records read: {users.Count}");
+    foreach (var user in users)
+    {
+        Console.WriteLine(
+            $"User uid={user.Uid} userId={JsonSerializer.Serialize(user.UserId)} " +
+            $"name={JsonSerializer.Serialize(user.Name)} privilege={user.Privilege} " +
+            $"group={JsonSerializer.Serialize(user.GroupId)} card={user.Card} disabled={user.IsDisabled}");
+    }
+
     Console.WriteLine("Reading attendance records...");
     var attendance = await device.GetAttendanceAsync();
     Console.WriteLine($"Attendance records read: {attendance.Count} (device counter: {memory.AttendanceRecords})");
+    foreach (var record in attendance)
+    {
+        Console.WriteLine(
+            $"Attendance uid={record.Uid} userId={JsonSerializer.Serialize(record.UserId)} " +
+            $"timestamp={record.Timestamp:yyyy-MM-dd HH:mm:ss} status={record.Status} punch={record.Punch}");
+    }
 
     if (includeBiometrics)
     {
@@ -56,7 +71,7 @@ try
     }
 
     await device.DisconnectAsync();
-    Console.WriteLine("Read-only probe completed. Record contents were not printed or saved.");
+    Console.WriteLine("Read-only probe completed. Output includes user names and attendance details; it was not saved by the probe.");
     return 0;
 }
 catch (Exception exception)
