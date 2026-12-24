@@ -3,17 +3,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net", "PyZk.Net\PyZk.Net.csproj", "{82364A34-51FD-4AF9-9F58-277F6C4D5FCF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net", "src\PyZk.Net\PyZk.Net.csproj", "{82364A34-51FD-4AF9-9F58-277F6C4D5FCF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.Tests", "PyZk.Net.Tests\PyZk.Net.Tests.csproj", "{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
-EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "samples", "samples", "{C40A5B47-B9DF-4CA0-850E-45463F2AE6F7}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.Tests", "tests\PyZk.Net.Tests\PyZk.Net.Tests.csproj", "{5D5AF679-F09E-40FB-819D-5EF5CA5EF318}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.ReadOnlyProbe", "samples\PyZk.Net.ReadOnlyProbe\PyZk.Net.ReadOnlyProbe.csproj", "{CA1E2E72-39DE-440F-9155-0C69B49A94B7}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PyZk.Net.Sample", "PyZk.Net.Sample\PyZk.Net.Sample.csproj", "{CA1E2E72-39DE-440F-9155-0C69B49A94B7}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -65,9 +59,4 @@ Global
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
-	GlobalSection(NestedProjects) = preSolution
-		{82364A34-51FD-4AF9-9F58-277F6C4D5FCF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
-		{5D5AF679-F09E-40FB-819D-5EF5CA5EF318} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
-		{CA1E2E72-39DE-440F-9155-0C69B49A94B7} = {C40A5B47-B9DF-4CA0-850E-45463F2AE6F7}
-	EndGlobalSection
-EndGlobal
+	EndGlobal

@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\PyZk.Net\PyZk.Net.csproj" />
+    <ProjectReference Include="..\PyZk.Net\PyZk.Net.csproj" />
   </ItemGroup>
 
 </Project>

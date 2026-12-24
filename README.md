@@ -50,7 +50,7 @@ The sample reads metadata, user records, and attendance records, but prints only
 ```sh
 PYZK_DEVICE_HOST=192.168.1.201 \
 PYZK_DEVICE_PASSWORD=0 \
-dotnet run --project samples/PyZk.Net.ReadOnlyProbe
+dotnet run --project PyZk.Net.Sample
 ```
 
 Set `PYZK_DEVICE_PORT` to override port 4370, `PYZK_DEVICE_UDP=true` to force UDP, or `PYZK_READ_FINGERPRINTS=true` to opt into reading biometric templates. The probe does not create, update, or delete device records.
