@@ -1,14 +1,8 @@
 # ZkTeco.Net
 
-ZkTeco.Net is an async .NET client for ZKTeco-compatible attendance terminals using the legacy TCP/UDP protocol. It targets .NET 11 and is distributed under GPL-2.0-only. It is an unofficial project and is not affiliated with ZKTeco.
+ZkTeco.Net is an unofficial async .NET client for ZKTeco-compatible attendance terminals using the legacy TCP/UDP protocol. The NuGet package targets .NET 8 and is distributed under GPL-2.0-only. It is not affiliated with or endorsed by ZKTeco.
 
-This is an early release. Automated tests use a simulated device transport. A read-only probe has connected to a terminal reporting platform `ZLM60_TFT` and firmware `Ver 6.60 Sep 6 2016`; bulk-read behavior on that terminal is still being verified. Compatibility with other models and firmware is not guaranteed.
-
-Upstream project: fananimi/pyzk, https://github.com/fananimi/pyzk. See `LICENSE` and `NOTICE.md` for licensing and attribution.
-
-## Installation
-
-Install the package from NuGet:
+## Install
 
 ```sh
 dotnet add package ZkTeco.Net
@@ -76,15 +70,11 @@ Commands on a client instance are serialized because each device session has a s
 
 `GetTimeAsync` returns `DateTimeKind.Unspecified`; the protocol does not include a time-zone offset.
 
-### Users
+### Users and attendance
 
-`GetUsersAsync()` returns `IReadOnlyList<ZkUser>`. Supported record layouts are 28, 72, and 120 bytes. `ZkUser` contains UID, external user ID, name, privilege, group, card number, and the device password field.
+`GetUsersAsync()` returns `IReadOnlyList<ZkUser>`. Supported user record layouts are 28, 72, and 120 bytes. `ZkUser` contains UID, external user ID, name, privilege, group, card number, and the device password field.
 
-### Attendance
-
-`GetAttendanceAsync()` downloads the full attendance table and returns `IReadOnlyList<ZkAttendance>`. The protocol does not provide server-side date filtering. The client correlates user IDs with the user table when required by the record layout.
-
-Attendance layouts supported by the decoder are 8, 16, and 40 bytes. `Status` and `Punch` are raw device values because their meanings can vary by firmware. Timestamps use device-local time and do not include a time-zone offset.
+`GetAttendanceAsync()` downloads the full attendance table and returns `IReadOnlyList<ZkAttendance>`. The protocol does not provide server-side date filtering. The client correlates user IDs with the user table when required by the record layout. Attendance layouts supported by the decoder are 8, 16, and 40 bytes. `Status` and `Punch` are raw device values because their meanings can vary by firmware. Timestamps use device-local time and do not include a time-zone offset.
 
 ### Fingerprints
 
@@ -122,7 +112,7 @@ User and template write operations modify stored device data. `SetUserAsync` sup
 
 `LiveCaptureAsync(pollTimeout, cancellationToken)` returns `IAsyncEnumerable<ZkAttendance?>`. A `null` item indicates a polling timeout. Ending enumeration or cancelling the token unregisters events and attempts to restore the device's previous enabled state.
 
-## Public protocol and data APIs
+## Protocol, models, and exceptions
 
 `ZkProtocol` provides packet creation/parsing, TCP frame handling, checksum calculation, and communication-key generation. `ZkRecordCodec` provides record and timestamp decoders for offline processing. `ZkCommand`, `ZkDataFunction`, and `ZkEventFlags` expose numeric protocol identifiers. Low-level calls can issue arbitrary commands, including commands that change or erase device data.
 
@@ -145,64 +135,13 @@ Exceptions derive from `ZkException`, except `ZkProtocolException`, which is in 
 - `ZkResponseException`: device returned a failure status.
 - `ZkProtocolException`: malformed or unsupported packet/data layout.
 
-## Read-only hardware probe
-
-The sample reads metadata, user records, and attendance records. It prints user IDs, names, and attendance details, but omits passwords and template bytes. Fingerprints are read only when explicitly enabled.
-
-```sh
-ZKTECO_DEVICE_HOST=192.168.1.201 \
-ZKTECO_DEVICE_PASSWORD=0 \
-dotnet run --project ZkTeco.Net.Sample
-```
-
-Optional variables: `ZKTECO_DEVICE_PORT` overrides port 4370, `ZKTECO_DEVICE_UDP=true` selects UDP, and `ZKTECO_READ_FINGERPRINTS=true` opts in to reading biometric templates. Probe output contains personal data and should be handled accordingly. The sample does not create, update, or delete records, enroll users, unlock doors, restart, or power off the terminal.
-
 ## Compatibility and security
 
-Automated tests use a simulated transport. A read-only probe connected to one device reporting platform `ZLM60_TFT` and firmware `Ver 6.60 Sep 6 2016`; bulk-read behavior on that terminal is still being verified. Some firmware declines buffered attendance reads, for which the client has a direct-read fallback. Compatibility is not guaranteed across models or firmware, and write operations have not been validated across device models.
+Automated tests use a simulated transport. A read-only probe has connected to one device reporting platform `ZLM60_TFT` and firmware `Ver 6.60 Sep 6 2016`; bulk-read behavior on that terminal is still being verified. Some firmware declines buffered attendance reads, for which the client has a direct-read fallback. Compatibility is not guaranteed across models or firmware, and write operations have not been validated across device models.
 
 The legacy protocol does not provide transport encryption. The Comm Key does not replace encryption or network controls. Restrict access to the device port and use a trusted, segmented management network.
 
 Treat user passwords, names, IDs, attendance rows, and biometric templates as sensitive data. Avoid storing them in logs or source control; redact them from diagnostics shared externally.
-
-## Build, test, and CI
-
-```sh
-dotnet test ZkTeco.Net.sln --configuration Release
-dotnet build ZkTeco.Net.sln --configuration Release
-dotnet pack ZkTeco.Net/ZkTeco.Net.csproj --configuration Release
-```
-
-GitHub Actions runs restore, build, tests, and package creation on pushes to `main` and pull requests. Test results and the `.nupkg` are uploaded as workflow artifacts. Normal CI does not publish to NuGet.
-
-## NuGet release
-
-The release workflow uses NuGet Trusted Publishing through GitHub Actions OIDC; it does not store a long-lived NuGet API key.
-
-Configure a Trusted Publishing policy in the NuGet.org account or organization that owns the package:
-
-| Policy setting | Value |
-| --- | --- |
-| Policy name | A descriptive name, such as `ZkTeco.Net GitHub Actions release`. |
-| Repository owner | `markchristianlacap`. |
-| Repository | `ZkTeco.Net`. |
-| Workflow file | `release.yml` (filename only; omit `.github/workflows/`). |
-| Environment | Leave blank; the workflow does not use a GitHub environment. |
-| Glob Patterns and Packages | Enter `ZkTeco.Net` on its own line. |
-| Permissions | Push new packages and package versions. |
-
-In GitHub Actions repository secrets, set `NUGET_USER` to the NuGet.org profile username associated with the policy. Use the profile name, not the account email address. The workflow's publish job requests `id-token: write` and exchanges its OIDC token for a short-lived NuGet API key.
-
-Push a tag using the next unused semantic version to publish:
-
-```sh
-RELEASE_VERSION="<next-unused-semver>"
-RELEASE_TAG="v${RELEASE_VERSION}"
-git tag "$RELEASE_TAG"
-git push origin "$RELEASE_TAG"
-```
-
-Replace the placeholder before running the commands. The workflow validates the tag, builds, tests, packs the package at the tag's version, publishes it to NuGet.org, and creates a GitHub Release with the `.nupkg` attached. NuGet package versions are immutable; use a unique version for every release.
 
 ## License
 
