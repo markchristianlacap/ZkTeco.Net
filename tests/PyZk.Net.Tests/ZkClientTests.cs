@@ -116,6 +116,55 @@ public sealed class ZkClientTests
         Assert.Equal(1313, memory.FaceCapacity);
     }
 
+    [Fact]
+    public async Task GetUsers_ReadsBufferedZk6UserRecord()
+    {
+        var userData = MakeUser28Data(11, "Riley", "11");
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo(users: 1)),
+            MakeResponse(ZkCommand.AckOk, 1, 2, MakeBufferSizeResponse((uint)userData.Length)),
+            MakeResponse(ZkCommand.Data, 1, 3, userData),
+            MakeResponse(ZkCommand.AckOk, 1, 4));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        var user = Assert.Single(await client.GetUsersAsync());
+
+        Assert.Equal((ushort)11, user.Uid);
+        Assert.Equal("Riley", user.Name);
+        Assert.Equal("11", user.UserId);
+        Assert.Equal(12, client.NextUid);
+        Assert.Equal("12", client.NextUserId);
+        Assert.Equal(
+            [ZkCommand.Connect, ZkCommand.GetFreeSizes, ZkCommand.PrepareBuffer, ZkCommand.ReadBuffer, ZkCommand.FreeData],
+            transport.SentPackets.Select(packet => ZkProtocol.ParsePacket(packet).Command).ToArray());
+    }
+
+    [Fact]
+    public async Task GetAttendance_ReadsUsersAndAttendanceRecords()
+    {
+        var userData = MakeUser28Data(7, "Casey", "7");
+        var attendanceData = MakeAttendance8Data(7, new DateTime(2026, 12, 24, 9, 30, 0));
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo(users: 1, attendanceRecords: 1)),
+            MakeResponse(ZkCommand.AckOk, 1, 2, MakeBufferSizeResponse((uint)userData.Length)),
+            MakeResponse(ZkCommand.Data, 1, 3, userData),
+            MakeResponse(ZkCommand.AckOk, 1, 4),
+            MakeResponse(ZkCommand.AckOk, 1, 5, MakeBufferSizeResponse((uint)attendanceData.Length)),
+            MakeResponse(ZkCommand.Data, 1, 6, attendanceData),
+            MakeResponse(ZkCommand.AckOk, 1, 7));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        var attendance = Assert.Single(await client.GetAttendanceAsync());
+
+        Assert.Equal("7", attendance.UserId);
+        Assert.Equal((ushort)7, attendance.Uid);
+        Assert.Equal(new DateTime(2026, 12, 24, 9, 30, 0), attendance.Timestamp);
+    }
+
     private static ZkClient CreateClient(ScriptedTransport transport, uint password = 0) =>
         new(new ZkClientOptions
         {
@@ -137,6 +186,45 @@ public sealed class ZkClientTests
         BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), replyId);
         data.CopyTo(packet, ZkProtocol.HeaderLength);
         return packet;
+    }
+
+    private static byte[] MakeMemoryInfo(int users = 0, int attendanceRecords = 0)
+    {
+        var data = new byte[80];
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(16, 4), users);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(32, 4), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(32, 4), attendanceRecords);
+        return data;
+    }
+
+    private static byte[] MakeBufferSizeResponse(uint size)
+    {
+        var data = new byte[5];
+        data[0] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(1, 4), size);
+        return data;
+    }
+
+    private static byte[] MakeUser28Data(ushort uid, string name, string userId)
+    {
+        var data = new byte[4 + 28];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, 28);
+        var record = data.AsSpan(4);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, uid);
+        Encoding.ASCII.GetBytes(name).CopyTo(record[8..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(record[24..], uint.Parse(userId));
+        return data;
+    }
+
+    private static byte[] MakeAttendance8Data(ushort uid, DateTime timestamp)
+    {
+        var data = new byte[4 + 8];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, 8);
+        var record = data.AsSpan(4);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, uid);
+        var packedTime = EncodeTime(timestamp);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.Slice(3, 4), packedTime);
+        return data;
     }
 
     private static uint EncodeTime(DateTime time) => checked((uint)(
