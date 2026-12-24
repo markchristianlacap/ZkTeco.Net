@@ -10,9 +10,10 @@ In the NuGet.org account or organization that will own `ZkTeco.Net`, create a Tr
 
 | Policy field | Value |
 | --- | --- |
+| Policy name | `ZkTeco.Net GitHub Actions release` (display name; choose any descriptive name) |
 | Repository owner | `markchristianlacap` |
 | Repository | `ZkTeco.Net` |
-| Workflow file | `release.yml` |
+| Workflow file | `release.yml` (filename only; omit `.github/workflows/`) |
 | Environment | Leave blank; the workflow does not use a GitHub environment. |
 | Package pattern | `ZkTeco.Net` |
 | Permissions | Push new packages and package versions. |
