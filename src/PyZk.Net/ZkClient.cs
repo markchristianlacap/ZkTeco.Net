@@ -725,6 +725,37 @@ public sealed class ZkClient : IAsyncDisposable
         }
     }
 
+    /// <summary>Creates a user, allocating the next UID when one is not specified.</summary>
+    public async Task<ZkUser> CreateUserAsync(
+        string name,
+        byte privilege = 0,
+        string password = "",
+        string groupId = "",
+        string? userId = null,
+        uint card = 0,
+        ushort? uid = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (uid is null)
+        {
+            _ = await GetUsersAsync(cancellationToken).ConfigureAwait(false);
+            if (_nextUid > ushort.MaxValue)
+            {
+                throw new ZkResponseException("The device has no available 16-bit user UID.");
+            }
+
+            uid = (ushort)_nextUid;
+        }
+
+        var effectiveUserId = string.IsNullOrEmpty(userId)
+            ? uid.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : userId;
+        var user = new ZkUser(uid.Value, name, privilege, password, groupId, effectiveUserId, card);
+        await SetUserAsync(user, cancellationToken).ConfigureAwait(false);
+        return user;
+    }
+
     /// <summary>Deletes a device user by numeric UID.</summary>
     public async Task DeleteUserAsync(ushort uid, CancellationToken cancellationToken = default)
     {
@@ -1329,6 +1360,7 @@ public sealed class ZkClient : IAsyncDisposable
 
     private byte[] EncodeUser(ZkUser user, int packetSize)
     {
+        var privilege = user.Privilege is 0 or 14 ? user.Privilege : (byte)0;
         var userId = string.IsNullOrEmpty(user.UserId)
             ? user.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : user.UserId;
@@ -1348,7 +1380,7 @@ public sealed class ZkClient : IAsyncDisposable
 
             var record = new byte[28];
             BinaryPrimitives.WriteUInt16LittleEndian(record, user.Uid);
-            record[2] = user.Privilege;
+            record[2] = privilege;
             WriteFixed(user.Password, record.AsSpan(3, 5));
             WriteFixed(user.Name, record.AsSpan(8, 8));
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(16, 4), user.Card);
@@ -1359,7 +1391,7 @@ public sealed class ZkClient : IAsyncDisposable
 
         var extended = new byte[72];
         BinaryPrimitives.WriteUInt16LittleEndian(extended, user.Uid);
-        extended[2] = user.Privilege;
+        extended[2] = privilege;
         WriteFixed(user.Password, extended.AsSpan(3, 8));
         WriteFixed(user.Name, extended.AsSpan(11, 24));
         BinaryPrimitives.WriteUInt32LittleEndian(extended.AsSpan(35, 4), user.Card);
@@ -1370,6 +1402,7 @@ public sealed class ZkClient : IAsyncDisposable
 
     private byte[] EncodeBulkUser(ZkUser user, int packetSize)
     {
+        var privilege = user.Privilege is 0 or 14 ? user.Privilege : (byte)0;
         var userId = string.IsNullOrEmpty(user.UserId)
             ? user.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : user.UserId;
@@ -1390,7 +1423,7 @@ public sealed class ZkClient : IAsyncDisposable
             var record = new byte[29];
             record[0] = 2;
             BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(1, 2), user.Uid);
-            record[3] = user.Privilege;
+            record[3] = privilege;
             WriteFixed(user.Password, record.AsSpan(4, 5));
             WriteFixed(user.Name, record.AsSpan(9, 8));
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(17, 4), user.Card);
@@ -1402,7 +1435,7 @@ public sealed class ZkClient : IAsyncDisposable
         var extended = new byte[73];
         extended[0] = 2;
         BinaryPrimitives.WriteUInt16LittleEndian(extended.AsSpan(1, 2), user.Uid);
-        extended[3] = user.Privilege;
+        extended[3] = privilege;
         WriteFixed(user.Password, extended.AsSpan(4, 8));
         WriteFixed(user.Name, extended.AsSpan(12, 24));
         BinaryPrimitives.WriteUInt32LittleEndian(extended.AsSpan(36, 4), user.Card);

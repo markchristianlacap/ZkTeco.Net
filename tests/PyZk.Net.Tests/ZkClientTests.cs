@@ -233,6 +233,38 @@ public sealed class ZkClientTests
     }
 
     [Fact]
+    public async Task CreateUser_AllocatesNextUidAndUsesDefaultPrivilegeForUnsupportedValue()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo()),
+            MakeResponse(ZkCommand.AckOk, 1, 2),
+            MakeResponse(ZkCommand.AckOk, 1, 3));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        var user = await client.CreateUserAsync("Nina", privilege: 6);
+
+        Assert.Equal((ushort)1, user.Uid);
+        Assert.Equal("1", user.UserId);
+        var written = ZkProtocol.ParsePacket(transport.SentPackets[2]);
+        Assert.Equal(ZkCommand.WriteUser, written.Command);
+        Assert.Equal((byte)0, written.Data[2]);
+    }
+
+    [Fact]
+    public async Task ClientOptions_SupportsLegacyGbkEncoding()
+    {
+        var client = new ZkClient(new ZkClientOptions
+        {
+            Host = "127.0.0.1",
+            EncodingName = "gbk"
+        });
+
+        await client.DisposeAsync();
+    }
+
+    [Fact]
     public async Task SaveUserTemplate_EncodesHighRateTransferBuffers()
     {
         var transport = new ScriptedTransport(
