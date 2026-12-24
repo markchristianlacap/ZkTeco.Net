@@ -2,6 +2,7 @@
 // Copyright (C) Fanani M. Ihsan and contributors.
 using System.Buffers.Binary;
 using System.Text;
+using PyZk.Net.Models;
 using PyZk.Net.Protocol;
 using PyZk.Net.Transport;
 
@@ -142,6 +143,29 @@ public sealed class ZkClientTests
     }
 
     [Fact]
+    public async Task GetUsers_CollectsPreparedDataTransferPackets()
+    {
+        var userData = MakeUser28Data(12, "Sam", "12");
+        var transferSize = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(transferSize, (uint)userData.Length);
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1, MakeMemoryInfo(users: 1)),
+            MakeResponse(ZkCommand.AckOk, 1, 2, MakeBufferSizeResponse((uint)userData.Length)),
+            MakeResponse(ZkCommand.PrepareData, 1, 3, transferSize),
+            MakeResponse(ZkCommand.Data, 1, 4, userData),
+            MakeResponse(ZkCommand.AckOk, 1, 5),
+            MakeResponse(ZkCommand.AckOk, 1, 6));
+        await using var client = CreateClient(transport, forceUdp: true);
+        await client.ConnectAsync();
+
+        var user = Assert.Single(await client.GetUsersAsync());
+
+        Assert.Equal("Sam", user.Name);
+        Assert.Equal(5, transport.SentPackets.Count);
+    }
+
+    [Fact]
     public async Task GetAttendance_ReadsUsersAndAttendanceRecords()
     {
         var userData = MakeUser28Data(7, "Casey", "7");
@@ -165,12 +189,91 @@ public sealed class ZkClientTests
         Assert.Equal(new DateTime(2026, 12, 24, 9, 30, 0), attendance.Timestamp);
     }
 
-    private static ZkClient CreateClient(ScriptedTransport transport, uint password = 0) =>
+    [Fact]
+    public async Task SetUser_UsesZk6RecordLayoutForUdp()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1),
+            MakeResponse(ZkCommand.AckOk, 1, 2));
+        await using var client = CreateClient(transport, forceUdp: true);
+        await client.ConnectAsync();
+
+        await client.SetUserAsync(new ZkUser(27, "Taylor", 14, "1234", "3", "2700", 91));
+
+        var setUser = ZkProtocol.ParsePacket(transport.SentPackets[1]);
+        Assert.Equal(ZkCommand.WriteUser, setUser.Command);
+        Assert.Equal(28, setUser.Data.Length);
+        Assert.Equal((ushort)27, BinaryPrimitives.ReadUInt16LittleEndian(setUser.Data));
+        Assert.Equal((byte)14, setUser.Data[2]);
+        Assert.Equal("Taylor", Encoding.ASCII.GetString(setUser.Data, 8, 8).TrimEnd('\0'));
+        Assert.Equal(91u, BinaryPrimitives.ReadUInt32LittleEndian(setUser.Data.AsSpan(16, 4)));
+        Assert.Equal(2700u, BinaryPrimitives.ReadUInt32LittleEndian(setUser.Data.AsSpan(24, 4)));
+        Assert.Equal(ZkCommand.RefreshData, ZkProtocol.ParsePacket(transport.SentPackets[2]).Command);
+    }
+
+    [Fact]
+    public async Task SetUser_UsesExtendedRecordLayoutForTcp()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1),
+            MakeResponse(ZkCommand.AckOk, 1, 2));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        await client.SetUserAsync(new ZkUser(27, "Taylor Smith", 14, "1234", "grp", "employee-27", 91));
+
+        var setUser = ZkProtocol.ParsePacket(transport.SentPackets[1]);
+        Assert.Equal(72, setUser.Data.Length);
+        Assert.Equal("Taylor Smith", Encoding.ASCII.GetString(setUser.Data, 11, 24).TrimEnd('\0'));
+        Assert.Equal(91u, BinaryPrimitives.ReadUInt32LittleEndian(setUser.Data.AsSpan(35, 4)));
+        Assert.Equal("grp", Encoding.ASCII.GetString(setUser.Data, 40, 7).TrimEnd('\0'));
+        Assert.Equal("employee-27", Encoding.ASCII.GetString(setUser.Data, 48, 24).TrimEnd('\0'));
+    }
+
+    [Fact]
+    public async Task SetTime_EncodesDeviceDateAsLittleEndian()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        await client.SetTimeAsync(new DateTime(2026, 1, 2, 3, 4, 5));
+
+        var setTime = ZkProtocol.ParsePacket(transport.SentPackets[1]);
+        Assert.Equal(ZkCommand.SetTime, setTime.Command);
+        Assert.Equal(EncodeTime(new DateTime(2026, 1, 2, 3, 4, 5)),
+            BinaryPrimitives.ReadUInt32LittleEndian(setTime.Data));
+    }
+
+    [Fact]
+    public async Task DisableDevice_UpdatesClientState()
+    {
+        var transport = new ScriptedTransport(
+            MakeResponse(ZkCommand.AckOk, 1, 0),
+            MakeResponse(ZkCommand.AckOk, 1, 1));
+        await using var client = CreateClient(transport);
+        await client.ConnectAsync();
+
+        await client.DisableDeviceAsync();
+
+        Assert.False(client.IsEnabled);
+        Assert.Equal(ZkCommand.DisableDevice, ZkProtocol.ParsePacket(transport.SentPackets[1]).Command);
+    }
+
+    private static ZkClient CreateClient(
+        ScriptedTransport transport,
+        uint password = 0,
+        bool forceUdp = false) =>
         new(new ZkClientOptions
         {
             Host = "127.0.0.1",
             Timeout = TimeSpan.FromSeconds(1),
-            Password = password
+            Password = password,
+            ForceUdp = forceUdp
         }, () => transport);
 
     private static byte[] MakeResponse(

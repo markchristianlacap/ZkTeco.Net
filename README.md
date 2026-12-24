@@ -2,7 +2,7 @@
 
 An unofficial, async-first .NET client for ZKTeco-compatible attendance devices. This project ports the public functionality of [fananimi/pyzk](https://github.com/fananimi/pyzk) to .NET 11 and is licensed under GPL-2.0-only.
 
-> **Early development:** Connection/session handling, transport, device metadata, clock and memory reads, and bulk reads for users, attendance, and fingerprint templates are implemented. Write and real-time features remain in progress. Device compatibility depends on firmware and has not yet been validated against hardware.
+> **Early development:** Connection/session handling, transport, device metadata, clock and memory reads, bulk reads, and initial user/device commands are implemented. Fingerprint upload, single-template operations, live capture, and enrollment remain in progress. Device compatibility depends on firmware and has not yet been validated against hardware.
 
 ## Current API
 
@@ -28,6 +28,8 @@ var attendance = await device.GetAttendanceAsync();
 var fingerprints = await device.GetFingerprintsAsync();
 await device.DisconnectAsync();
 ```
+
+The client also exposes device clock updates, user create/update/delete, attendance clearing, display/voice commands, door control, and maintenance operations. These calls can modify device state; `ClearAllDataAsync` erases users, attendance, and fingerprint data and cannot be undone.
 
 UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tokens can be passed to asynchronous operations. A client serializes commands on its session because devices use a single reply sequence.
 

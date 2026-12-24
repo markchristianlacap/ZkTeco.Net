@@ -24,6 +24,7 @@ public sealed class ZkClient : IAsyncDisposable
     private ushort _sessionId;
     private ushort _replyId = ushort.MaxValue - 1;
     private bool _disposed;
+    private int _userPacketSize = 72;
     private int _nextUid = 1;
     private string _nextUserId = "1";
 
@@ -39,6 +40,7 @@ public sealed class ZkClient : IAsyncDisposable
         _options = options;
         _encoding = Encoding.GetEncoding(options.EncodingName);
         _transportFactory = transportFactory;
+        _userPacketSize = options.ForceUdp ? 28 : 72;
     }
 
     /// <summary>Whether this client currently has an authenticated device session.</summary>
@@ -221,6 +223,54 @@ public sealed class ZkClient : IAsyncDisposable
     public Task<string> GetMacAddressAsync(CancellationToken cancellationToken = default) =>
         GetOptionAsync("MAC", cancellationToken);
 
+    /// <summary>Reads the device's fingerprint subsystem version, if available.</summary>
+    public Task<int?> GetFingerprintVersionAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("~ZKFPVersion", cancellationToken);
+
+    /// <summary>Reads the device's face subsystem version, if available.</summary>
+    public Task<int?> GetFaceVersionAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("ZKFaceVersion", cancellationToken);
+
+    /// <summary>Reads the device's extended data format version, if available.</summary>
+    public Task<int?> GetExtendedFormatAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("~ExtendFmt", cancellationToken);
+
+    /// <summary>Reads the device's extended user format version, if available.</summary>
+    public Task<int?> GetUserExtendedFormatAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("~UserExtFmt", cancellationToken);
+
+    /// <summary>Reads whether face recognition is enabled, if the firmware exposes it.</summary>
+    public Task<int?> GetFaceFunctionAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("FaceFunOn", cancellationToken);
+
+    /// <summary>Reads the old-firmware compatibility flag, if available.</summary>
+    public Task<int?> GetCompatibleOldFirmwareAsync(CancellationToken cancellationToken = default) =>
+        GetIntegerOptionAsync("CompatOldFirmware", cancellationToken);
+
+    /// <summary>Reads device IP address, subnet mask, and gateway settings.</summary>
+    public async Task<ZkNetworkParameters> GetNetworkParametersAsync(CancellationToken cancellationToken = default)
+    {
+        var ip = await TryGetOptionAsync("IPAddress", _options.Host, cancellationToken).ConfigureAwait(false);
+        var mask = await TryGetOptionAsync("NetMask", string.Empty, cancellationToken).ConfigureAwait(false);
+        var gateway = await TryGetOptionAsync("GATEIPAddress", string.Empty, cancellationToken).ConfigureAwait(false);
+        return new ZkNetworkParameters(ip, mask, gateway);
+    }
+
+    /// <summary>Reads the configured PIN width.</summary>
+    public async Task<byte> GetPinWidthAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await ExecuteCommandAsync(
+            ZkCommand.GetPinWidth,
+            Encoding.ASCII.GetBytes(" P"),
+            cancellationToken).ConfigureAwait(false);
+        if (response.Data.Length == 0)
+        {
+            throw new ZkProtocolException("The device PIN-width response is empty.");
+        }
+
+        return response.Data[0];
+    }
+
     /// <summary>Reads the device's current local clock time.</summary>
     public async Task<DateTime> GetTimeAsync(CancellationToken cancellationToken = default)
     {
@@ -306,6 +356,10 @@ public sealed class ZkClient : IAsyncDisposable
         }
     }
 
+    /// <summary>Alias for <see cref="GetFingerprintsAsync"/>.</summary>
+    public Task<IReadOnlyList<ZkFinger>> GetTemplatesAsync(CancellationToken cancellationToken = default) =>
+        GetFingerprintsAsync(cancellationToken);
+
     /// <summary>Reads all attendance records stored on the device.</summary>
     public async Task<IReadOnlyList<ZkAttendance>> GetAttendanceAsync(CancellationToken cancellationToken = default)
     {
@@ -332,6 +386,200 @@ public sealed class ZkClient : IAsyncDisposable
             _commandLock.Release();
         }
     }
+
+    /// <summary>Sets the device clock to the supplied local date and time.</summary>
+    public async Task SetTimeAsync(DateTime timestamp, CancellationToken cancellationToken = default)
+    {
+        if (timestamp.Year < 2000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timestamp), "Device clock values must be in year 2000 or later.");
+        }
+
+        var encoded = checked((uint)(
+            (((timestamp.Year % 100) * 12 * 31 + ((timestamp.Month - 1) * 31) + timestamp.Day - 1) * 86400)
+            + (timestamp.Hour * 3600)
+            + (timestamp.Minute * 60)
+            + timestamp.Second));
+        var data = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, encoded);
+        _ = await ExecuteCommandAsync(ZkCommand.SetTime, data, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Enables normal device activity after a maintenance operation.</summary>
+    public async Task EnableDeviceAsync(CancellationToken cancellationToken = default)
+    {
+        _ = await ExecuteCommandAsync(ZkCommand.EnableDevice, cancellationToken: cancellationToken).ConfigureAwait(false);
+        IsEnabled = true;
+    }
+
+    /// <summary>Disables normal device activity while a maintenance operation is performed.</summary>
+    public async Task DisableDeviceAsync(CancellationToken cancellationToken = default)
+    {
+        _ = await ExecuteCommandAsync(ZkCommand.DisableDevice, cancellationToken: cancellationToken).ConfigureAwait(false);
+        IsEnabled = false;
+    }
+
+    /// <summary>Returns whether the device reports its lock/door as open.</summary>
+    public async Task<bool> GetLockStateAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            var response = await SendCommandCoreAsync(
+                ZkCommand.DoorState,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            return response.Command == ZkCommand.AckOk;
+        }
+        finally
+        {
+            _commandLock.Release();
+        }
+    }
+
+    /// <summary>Requests the device to unlock its door for the specified number of seconds.</summary>
+    public async Task UnlockAsync(int seconds = 3, CancellationToken cancellationToken = default)
+    {
+        if (seconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(seconds));
+        }
+
+        var data = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, checked((uint)seconds * 10));
+        _ = await ExecuteCommandAsync(ZkCommand.Unlock, data, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Plays a device voice prompt.</summary>
+    public async Task<bool> TestVoiceAsync(int index = 0, CancellationToken cancellationToken = default)
+    {
+        if (index < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        var data = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)index);
+        return await TryCommandAsync(ZkCommand.TestVoice, data, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Writes a message to a device LCD line.</summary>
+    public async Task WriteLcdAsync(int lineNumber, string text, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (lineNumber is < short.MinValue or > short.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lineNumber));
+        }
+
+        var textBytes = _encoding.GetBytes(text);
+        var data = new byte[4 + textBytes.Length];
+        BinaryPrimitives.WriteInt16LittleEndian(data, (short)lineNumber);
+        data[2] = 0;
+        data[3] = (byte)' ';
+        textBytes.CopyTo(data, 4);
+        _ = await ExecuteCommandAsync(ZkCommand.WriteLcd, data, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Clears the device LCD.</summary>
+    public async Task ClearLcdAsync(CancellationToken cancellationToken = default) =>
+        _ = await ExecuteCommandAsync(ZkCommand.ClearLcd, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Registers the event types to receive on this connection.</summary>
+    public async Task RegisterEventsAsync(ZkEventFlags flags, CancellationToken cancellationToken = default)
+    {
+        var data = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)flags);
+        _ = await ExecuteCommandAsync(ZkCommand.RegisterEvent, data, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts the device's verification mode.</summary>
+    public async Task VerifyUserAsync(CancellationToken cancellationToken = default) =>
+        _ = await ExecuteCommandAsync(ZkCommand.StartVerify, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Cancels a pending enrollment or capture request.</summary>
+    public Task<bool> CancelCaptureAsync(CancellationToken cancellationToken = default) =>
+        TryCommandAsync(ZkCommand.CancelCapture, ReadOnlyMemory<byte>.Empty, cancellationToken);
+
+    /// <summary>Refreshes device-side cached data after a user or template update.</summary>
+    public async Task RefreshDataAsync(CancellationToken cancellationToken = default) =>
+        _ = await ExecuteCommandAsync(ZkCommand.RefreshData, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Clears the device's temporary transfer buffer, not its stored records.</summary>
+    public async Task FreeDataBufferAsync(CancellationToken cancellationToken = default) =>
+        _ = await ExecuteCommandAsync(ZkCommand.FreeData, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Creates or updates a user record on the device.</summary>
+    public async Task SetUserAsync(ZkUser user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var data = EncodeUser(user, _userPacketSize == 28 ? 28 : 72);
+        _ = await ExecuteCommandAsync(ZkCommand.WriteUser, data, cancellationToken).ConfigureAwait(false);
+        await RefreshDataAsync(cancellationToken).ConfigureAwait(false);
+        if (_nextUid == user.Uid)
+        {
+            _nextUid++;
+        }
+
+        if (_nextUserId == user.UserId)
+        {
+            _nextUserId = _nextUid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Deletes a device user by numeric UID.</summary>
+    public async Task DeleteUserAsync(ushort uid, CancellationToken cancellationToken = default)
+    {
+        var data = new byte[sizeof(ushort)];
+        BinaryPrimitives.WriteUInt16LittleEndian(data, uid);
+        _ = await ExecuteCommandAsync(ZkCommand.DeleteUser, data, cancellationToken).ConfigureAwait(false);
+        await RefreshDataAsync(cancellationToken).ConfigureAwait(false);
+        if (uid == _nextUid - 1)
+        {
+            _nextUid = uid;
+            _nextUserId = uid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Deletes a device user by its external user ID.</summary>
+    public async Task<bool> DeleteUserByIdAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        var users = await GetUsersAsync(cancellationToken).ConfigureAwait(false);
+        var user = users.FirstOrDefault(item => string.Equals(item.UserId, userId, StringComparison.Ordinal));
+        if (user is null)
+        {
+            return false;
+        }
+
+        await DeleteUserAsync(user.Uid, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Clears all attendance records from the device.</summary>
+    public async Task ClearAttendanceAsync(CancellationToken cancellationToken = default) =>
+        _ = await ExecuteCommandAsync(ZkCommand.ClearAttendanceLog, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// DANGER: erases all user, attendance, and fingerprint data from the device.
+    /// This operation cannot be undone.
+    /// </summary>
+    public async Task ClearAllDataAsync(CancellationToken cancellationToken = default)
+    {
+        _ = await ExecuteCommandAsync(ZkCommand.ClearData, cancellationToken: cancellationToken).ConfigureAwait(false);
+        _nextUid = 1;
+        _nextUserId = "1";
+    }
+
+    /// <summary>Restarts the device.</summary>
+    public Task RestartAsync(CancellationToken cancellationToken = default) =>
+        SendTerminalCommandAsync(ZkCommand.Restart, cancellationToken);
+
+    /// <summary>Powers off the device.</summary>
+    public Task PowerOffAsync(CancellationToken cancellationToken = default) =>
+        SendTerminalCommandAsync(ZkCommand.PowerOff, cancellationToken);
 
     private async Task<ZkMemoryInfo> GetMemoryInfoCoreAsync(CancellationToken cancellationToken)
     {
@@ -390,6 +638,15 @@ public sealed class ZkClient : IAsyncDisposable
             ZkCommand.ReadUserTemplate,
             ZkDataFunction.User,
             cancellationToken).ConfigureAwait(false);
+        if (data.Length >= sizeof(uint))
+        {
+            var totalLength = BinaryPrimitives.ReadUInt32LittleEndian(data);
+            if (totalLength % memory.Users == 0)
+            {
+                _userPacketSize = checked((int)(totalLength / memory.Users));
+            }
+        }
+
         var users = ZkRecordCodec.DecodeUsers(data, memory.Users, _encoding);
 
         var maxUid = users.Max(user => (int)user.Uid);
@@ -575,6 +832,130 @@ public sealed class ZkClient : IAsyncDisposable
         var text = DecodeNullTerminated(response.Data);
         var separator = text.IndexOf('=');
         return (separator >= 0 ? text[(separator + 1)..] : text).Trim('=', '\0');
+    }
+
+    private async Task<int?> GetIntegerOptionAsync(string key, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var value = await GetOptionAsync(key, cancellationToken).ConfigureAwait(false);
+            return int.TryParse(value, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var result)
+                ? result
+                : null;
+        }
+        catch (ZkResponseException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<string> TryGetOptionAsync(
+        string key,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GetOptionAsync(key, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ZkResponseException)
+        {
+            return fallback;
+        }
+    }
+
+    private async Task<bool> TryCommandAsync(
+        ZkCommand command,
+        ReadOnlyMemory<byte> data,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            var response = await SendCommandCoreAsync(command, data, cancellationToken).ConfigureAwait(false);
+            return IsSuccessful(response.Command);
+        }
+        finally
+        {
+            _commandLock.Release();
+        }
+    }
+
+    private async Task SendTerminalCommandAsync(ZkCommand command, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureConnected();
+            var response = await SendCommandCoreAsync(
+                command,
+                ReadOnlyMemory<byte>.Empty,
+                cancellationToken).ConfigureAwait(false);
+            EnsureSuccessful(response, command);
+            IsConnected = false;
+            if (_transport is not null)
+            {
+                await _transport.DisposeAsync().ConfigureAwait(false);
+                _transport = null;
+            }
+            _nextUid = 1;
+            _nextUserId = "1";
+        }
+        finally
+        {
+            _commandLock.Release();
+        }
+    }
+
+    private byte[] EncodeUser(ZkUser user, int packetSize)
+    {
+        var userId = string.IsNullOrEmpty(user.UserId)
+            ? user.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : user.UserId;
+        if (packetSize == 28)
+        {
+            if (!uint.TryParse(userId, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var numericUserId))
+            {
+                throw new ArgumentException("The selected device user layout requires a numeric user ID.", nameof(user));
+            }
+
+            if (!byte.TryParse(user.GroupId, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var groupId))
+            {
+                groupId = 0;
+            }
+
+            var record = new byte[28];
+            BinaryPrimitives.WriteUInt16LittleEndian(record, user.Uid);
+            record[2] = user.Privilege;
+            WriteFixed(user.Password, record.AsSpan(3, 5));
+            WriteFixed(user.Name, record.AsSpan(8, 8));
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(16, 4), user.Card);
+            record[21] = groupId;
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(24, 4), numericUserId);
+            return record;
+        }
+
+        var extended = new byte[72];
+        BinaryPrimitives.WriteUInt16LittleEndian(extended, user.Uid);
+        extended[2] = user.Privilege;
+        WriteFixed(user.Password, extended.AsSpan(3, 8));
+        WriteFixed(user.Name, extended.AsSpan(11, 24));
+        BinaryPrimitives.WriteUInt32LittleEndian(extended.AsSpan(35, 4), user.Card);
+        WriteFixed(user.GroupId, extended.AsSpan(40, 7));
+        WriteFixed(userId, extended.AsSpan(48, 24));
+        return extended;
+    }
+
+    private void WriteFixed(string value, Span<byte> destination)
+    {
+        var encoded = _encoding.GetBytes(value);
+        encoded.AsSpan(0, Math.Min(encoded.Length, destination.Length)).CopyTo(destination);
     }
 
     private async Task<ZkPacket> SendCommandCoreAsync(
