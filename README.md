@@ -1,4 +1,4 @@
-# PyZk.Net
+# ZkTeco.Net
 
 An unofficial, async-first .NET client for ZKTeco-compatible attendance devices. This project ports the public functionality of [fananimi/pyzk](https://github.com/fananimi/pyzk) to .NET 11 and is licensed under GPL-2.0-only.
 
@@ -7,7 +7,7 @@ An unofficial, async-first .NET client for ZKTeco-compatible attendance devices.
 ## Current API
 
 ```csharp
-using PyZk.Net;
+using ZkTeco.Net;
 
 await using var device = new ZkClient(new ZkClientOptions
 {
@@ -40,7 +40,7 @@ UDP can be selected with `ForceUdp = true`; TCP is the default. Cancellation tok
 ## Development
 
 ```sh
-dotnet test PyZk.Net.sln
+dotnet test ZkTeco.Net.sln
 ```
 
 ### Read-only device probe
@@ -48,12 +48,12 @@ dotnet test PyZk.Net.sln
 The sample reads metadata, user records, and attendance records, and prints user IDs/names and attendance details. It never prints user passwords or fingerprint template bytes. Fingerprint templates are read only when explicitly enabled. Output contains personal data; handle it locally and redact it before sharing.
 
 ```sh
-PYZK_DEVICE_HOST=192.168.1.201 \
-PYZK_DEVICE_PASSWORD=0 \
-dotnet run --project PyZk.Net.Sample
+ZKTECO_DEVICE_HOST=192.168.1.201 \
+ZKTECO_DEVICE_PASSWORD=0 \
+dotnet run --project ZkTeco.Net.Sample
 ```
 
-Set `PYZK_DEVICE_PORT` to override port 4370, `PYZK_DEVICE_UDP=true` to force UDP, or `PYZK_READ_FINGERPRINTS=true` to opt into reading biometric templates. The probe does not create, update, or delete device records.
+Set `ZKTECO_DEVICE_PORT` to override port 4370, `ZKTECO_DEVICE_UDP=true` to force UDP, or `ZKTECO_READ_FINGERPRINTS=true` to opt into reading biometric templates. The probe does not create, update, or delete device records.
 
 Device operations that modify records or device state will be explicitly documented. Automated tests should use a simulated transport; hardware integration checks are intended to be read-only unless a test is explicitly designed and authorized otherwise.
 
