@@ -19,9 +19,9 @@ dotnet pack ZkTeco.Net/ZkTeco.Net.csproj --configuration Release
 
 GitHub Actions runs restore, build, tests, and package creation on pushes to `main` and pull requests. Test results and the `.nupkg` are uploaded as workflow artifacts. Normal CI does not publish to NuGet.
 
-## Read-only hardware probe
+## Interactive hardware sample
 
-The sample reads device metadata, users, and attendance. It prints user IDs, names, and attendance details, but omits passwords and template bytes. Fingerprints are read only when explicitly enabled.
+The sample connects to a device and presents separate menu actions for device info, users, attendance, and live attendance capture. It prints user IDs, names, and attendance details, but omits passwords and template bytes. Fingerprints are read only when explicitly enabled. Live capture temporarily starts verification/event listening; press Ctrl+C to stop it and return to the menu. The sample does not create, update, or delete records, enroll users, unlock doors, restart, or power off the terminal.
 
 ```sh
 ZKTECO_DEVICE_HOST=192.168.1.201 \
@@ -29,7 +29,7 @@ ZKTECO_DEVICE_PASSWORD=0 \
 dotnet run --project ZkTeco.Net.Sample
 ```
 
-Optional variables: `ZKTECO_DEVICE_PORT` overrides port 4370, `ZKTECO_DEVICE_UDP=true` selects UDP, and `ZKTECO_READ_FINGERPRINTS=true` opts in to reading biometric templates. Probe output contains personal data and should be handled accordingly. The sample does not create, update, or delete records, enroll users, unlock doors, restart, or power off the terminal.
+If `ZKTECO_DEVICE_HOST` is unset, the sample prompts for the hostname or IP address. Optional variables: `ZKTECO_DEVICE_PORT` overrides port 4370, `ZKTECO_DEVICE_UDP=true` selects UDP, and `ZKTECO_READ_FINGERPRINTS=true` opts in to reading biometric templates. Sample output contains personal data and should be handled accordingly.
 
 ## NuGet release
 
